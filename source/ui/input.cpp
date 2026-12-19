@@ -22,6 +22,20 @@ int stick_axis(int value, int deadzone) {
     return magnitude <= deadzone ? 0 : (value < 0 ? -1 : 1) * (magnitude - deadzone) * 127 / (127 - deadzone);
 }
 
+Input Input::mirrored() const {
+    const auto swap = [](uint32_t b) {
+        return (b & ~(uint32_t)(kLeft | kRight)) | (b & kLeft ? (uint32_t)kRight : 0u) | (b & kRight ? (uint32_t)kLeft : 0u);
+    };
+    Input in = *this;
+    in.held = swap(held);
+    in.pressed = swap(pressed);
+    in.repeated = swap(repeated);
+    in.digital = swap(digital);
+    in.lx = -lx;
+    in.rx = -rx;
+    return in;
+}
+
 Input InputReader::read() {
     const Pad pad = read_pad();
     uint32_t held = pad.buttons;

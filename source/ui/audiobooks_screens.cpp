@@ -25,6 +25,7 @@
 #include "services/local_files.h"
 #include "services/settings.h"
 #include "ui/app.h"
+#include "ui/i18n.h"
 #include "ui/openers.h"
 #include "ui/overlays.h"
 #include "ui/reader.h"
@@ -80,9 +81,26 @@ std::string speed_text(double s) {
     return out;
 }
 
+// A chapter's name; those Librarian numbered itself are in its language.
+std::string chapter_name(const abs::Chapter& ch, int i) {
+    if (ch.title.empty()) return TF("Chapter %d", i + 1);
+    int part = 0, used = 0;
+    if (sscanf(ch.title.c_str(), "Part %d%n", &part, &used) == 1 && used == (int)ch.title.size()) return TF("Part %d", part);
+    return ch.title;
+}
+
+std::string sleep_text() {
+    const std::string label = L().sleep_label();
+    static const char kLeft[] = " left";
+    if (lib::ends_with(label, kLeft)) return TF("%s left", label.substr(0, label.size() - strlen(kLeft)).c_str());
+    return T(label);
+}
+
 // A "play" triangle pointing right, `h` tall, from (x, y).
 void play_glyph(gfx::Canvas& c, int x, int y, int h, gfx::Color color) {
     const int w = h * 5 / 6;
+    const gfx::MirrorScope upright(c, false);
+    x = upright.x(x, w);
     for (int i = 0; i < h; ++i) {
         const float d = fabsf(i + 0.5f - h / 2.f) / (h / 2.f);
         c.fill({x, y + i, std::max(1, (int)(w * (1 - d))), 1}, color);
@@ -90,6 +108,8 @@ void play_glyph(gfx::Canvas& c, int x, int y, int h, gfx::Color color) {
 }
 
 void draw_check(gfx::Canvas& c, int cx, int cy) {
+    const gfx::MirrorScope upright(c, false);
+    cx = upright.x(cx, 0);
     c.fill_circle(cx, cy, 14, theme().success);
     c.line(cx - 7, cy, cx - 1, cy + 6, 3, gfx::rgb(0xFFFFFF));
     c.line(cx - 1, cy + 6, cx + 8, cy - 6, 3, gfx::rgb(0xFFFFFF));
@@ -237,7 +257,9 @@ public:
             const Rect r{kMarginX, y, side_w, 62};
             if (on) c.fill_rounded(r, 12, in_content_ ? t.surface_hi : t.accent);
             gfx::draw_text(c, on ? Face::SansSemiBold : Face::Sans, 26, r.x + 22, r.y + 13,
-                           gfx::ellipsize(Face::Sans, 26, sections_[i].title, side_w - 44),
+                           gfx::ellipsize(Face::Sans, 26,
+                                          sections_[i].kind == Kind::Library ? sections_[i].title : T(sections_[i].title),
+                                          side_w - 44),
                            on && !in_content_ ? t.accent_text : on ? t.text : t.muted);
             y += 68;
         }
@@ -252,8 +274,9 @@ public:
         if (s->kind == Kind::Retry) {
             const Diagnosis d = diagnose(Service::Audiobookshelf, status_, error_);
             draw_message(c, content, d.title.empty() ? "Could not reach Audiobookshelf" : d.title,
-                         error_ + " Press Square for troubleshooting steps, or X to try again." +
-                             (L().downloads().empty() ? "" : " Downloaded audiobooks can still be played."),
+                         TM(error_) + " " + T("Press Square for troubleshooting steps, or X to try again.") +
+                             (L().downloads().empty() ? std::string()
+                                                      : std::string(" ") + T("Downloaded audiobooks can still be played.")),
                          true);
             return;
         }
@@ -668,7 +691,7 @@ public:
             draw_progress(c, {cover.x, cover.bottom() + 20, cover.w, 8}, p);
             const svc::LocalProgress lp = L().progress(b_.id);
             const double left = b_.duration - (lp.updated ? lp.time : b_.progress.current_time);
-            const std::string label = p >= 1 ? std::string("Finished") : svc::format_duration(left) + " left";
+            const std::string label = p >= 1 ? std::string(T("Finished")) : TF("%s left", svc::format_duration(left).c_str());
             gfx::draw_text(c, Face::Sans, 23, cover.x, cover.bottom() + 42, label, t.muted);
         }
         const int x = cover.right() + 60, w = kWidth - kMarginX - x;
@@ -686,15 +709,15 @@ public:
         auto add = [&](const std::string& s) {
             if (!s.empty()) facts += (facts.empty() ? "" : "   \xC2\xB7   ") + s;
         };
-        if (!b_.narrator.empty()) add("Narrated by " + b_.narrator);
+        if (!b_.narrator.empty()) add(TF("Narrated by %s", b_.narrator.c_str()));
         add(b_.series);
         add(b_.year);
         if (b_.duration > 0) add(svc::format_duration(b_.duration));
         const int chapters = b_.chapters.empty() ? b_.chapter_count : (int)b_.chapters.size();
-        if (chapters) add(std::to_string(chapters) + (chapters == 1 ? " chapter" : " chapters"));
+        if (chapters) add(chapters == 1 ? std::string(T("1 chapter")) : TF("%d chapters", chapters));
         if (const svc::AudiobookDownload* d = L().download_of(b_.id)) {
-            if (d->local) add(std::string(d->on_usb ? "Your folder on USB" : "Your folder on the console") + " (" + lib::format_bytes(d->bytes) + ")");
-            else add(std::string(d->on_usb ? "Downloaded to USB" : "Downloaded") + " (" + lib::format_bytes(d->bytes) + ")");
+            if (d->local) add(std::string(T(d->on_usb ? "Your folder on USB" : "Your folder on the console")) + " (" + lib::format_bytes(d->bytes) + ")");
+            else add(std::string(T(d->on_usb ? "Downloaded to USB" : "Downloaded")) + " (" + lib::format_bytes(d->bytes) + ")");
         }
         if (!facts.empty()) {
             y += gfx::draw_wrapped(c, Face::Sans, 23, x, y, w, facts, t.muted, 2, 34) + 16;
@@ -705,14 +728,15 @@ public:
             const Rect r{x, by, bw, 70};
             const bool on = i == action_ && !downloading_;
             c.fill_rounded(r, 14, on ? t.accent : t.surface);
-            gfx::draw_text(c, Face::SansSemiBold, 26, r.x + 26, r.y + 18, gfx::ellipsize(Face::SansSemiBold, 26, actions_[i].label, bw - 52),
+            gfx::draw_text(c, Face::SansSemiBold, 26, r.x + 26, r.y + 18, gfx::ellipsize(Face::SansSemiBold, 26, T(actions_[i].label), bw - 52),
                            on ? t.accent_text : t.text);
             by += 82;
         }
         if (downloading_) {
             draw_progress(c, {x, by + 10, bw, 12}, total_ ? (float)done_ / total_ : 0.f);
             gfx::draw_text(c, Face::Sans, 22, x, by + 34,
-                           "Downloading " + lib::format_bytes(done_) + (total_ ? " of " + lib::format_bytes(total_) : ""), t.muted);
+                           total_ ? TF("Downloading %s of %s", lib::format_bytes(done_).c_str(), lib::format_bytes(total_).c_str())
+                                  : TF("Downloading %s", lib::format_bytes(done_).c_str()), t.muted);
         }
         if (loading_) draw_spinner(c, x + bw + 30, y + 45, 14);
         if (!b_.description.empty()) {
@@ -765,7 +789,7 @@ private:
         const svc::AudiobookDownload* copy = L().download_of(b_.id);
         if (playing) actions_.push_back({"Open the player", [] { open_player(); }});
         else if (resume > 1 && !finished)
-            actions_.push_back({"Resume from " + svc::format_duration(resume), [this] { play(-1); }});
+            actions_.push_back({TF("Resume from %s", svc::format_duration(resume).c_str()), [this] { play(-1); }});
         else actions_.push_back({"Play", [this] { play(0); }});
         if (!playing && (resume > 1 || finished)) actions_.push_back({"Play from the beginning", [this] { play(0); }});
         if (!b_.chapters.empty()) actions_.push_back({"Chapters", [this] { chapters(); }});
@@ -789,10 +813,10 @@ private:
             if (svc::audiobook_offline_playable(b_, why)) {
                 uint64_t size = 0;
                 for (const auto& f : b_.files) size += f.size;
-                const std::string where = svc::settings().download_to_usb && !svc::first_connected_usb().empty() ? "to USB" : "";
+                const bool to_usb = svc::settings().download_to_usb && !svc::first_connected_usb().empty();
                 // LibriVox lists no sizes: its length instead.
                 const std::string amount = size ? lib::format_bytes(size) : svc::format_duration(b_.duration);
-                actions_.push_back({"Download " + where + (where.empty() ? "" : " ") + "(" + amount + ")",
+                actions_.push_back({TF(to_usb ? "Download to USB (%s)" : "Download (%s)", amount.c_str()),
                                     [this] { download(); }});
             } else {
                 actions_.push_back({"Download", [why] { app().toast(why); }});
@@ -816,11 +840,11 @@ private:
 
     void chapters() {
         std::vector<MenuItem> items;
-        for (const auto& ch : b_.chapters) {
-            const double start = ch.start;
-            items.push_back({ch.title, [start] { return svc::format_duration(start); }, [this, start] { play(start); }, nullptr});
+        for (int i = 0; i < (int)b_.chapters.size(); ++i) {
+            const double start = b_.chapters[i].start;
+            items.push_back({chapter_name(b_.chapters[i], i), [start] { return svc::format_duration(start); }, [this, start] { play(start); }, nullptr});
         }
-        open_menu(b_.title, std::move(items), std::to_string(b_.chapters.size()) + " chapters");
+        open_menu(b_.title, std::move(items), b_.chapters.size() == 1 ? std::string(T("1 chapter")) : TF("%d chapters", (int)b_.chapters.size()));
     }
 
     void download() {
@@ -873,6 +897,7 @@ private:
 class PlayerScreen : public Screen {
 public:
     bool full_screen() const override { return true; }
+    bool mirrored() const override { return false; }  // time runs left to right
     Tab tab() const override { return Tab::Audiobooks; }
     bool animating() const override {
         const audio::State s = audio::player().state();
@@ -920,7 +945,7 @@ public:
         draw_cover(c, cover, now.cover, now.title, now.author);
         const int x = cover.right() + 90, w = kWidth - kMarginX - x;
         int y = 160;
-        gfx::draw_text(c, Face::SansSemiBold, 23, x, y, now.local ? "NOW PLAYING  \xC2\xB7  DOWNLOADED" : "NOW PLAYING", t.accent);
+        gfx::draw_text(c, Face::SansSemiBold, 23, x, y, std::string(T("NOW PLAYING")) + (now.local ? std::string("  \xC2\xB7  ") + T("DOWNLOADED") : std::string()), t.accent);
         y += 50;
         y += gfx::draw_wrapped(c, Face::SerifBold, 54, x, y, w, now.title, t.text, 2, 68) + 8;
         if (!now.author.empty()) {
@@ -928,7 +953,7 @@ public:
             y += 50;
         }
         if (!now.narrator.empty()) {
-            gfx::draw_text(c, Face::Sans, 24, x, y, gfx::ellipsize(Face::Sans, 24, "Narrated by " + now.narrator, w), t.muted);
+            gfx::draw_text(c, Face::Sans, 24, x, y, gfx::ellipsize(Face::Sans, 24, TF("Narrated by %s", now.narrator.c_str()), w), t.muted);
             y += 44;
         }
         y += 40;
@@ -941,9 +966,9 @@ public:
             from = ch.start;
             to = ch.end > ch.start ? ch.end : (ci + 1 < (int)now.chapters.size() ? now.chapters[ci + 1].start : dur);
             gfx::draw_text(c, Face::SansSemiBold, 30, x, y,
-                           gfx::ellipsize(Face::SansSemiBold, 30, ch.title.empty() ? "Chapter " + std::to_string(ci + 1) : ch.title, w),
+                           gfx::ellipsize(Face::SansSemiBold, 30, chapter_name(ch, ci), w),
                            t.text);
-            const std::string n = "Chapter " + std::to_string(ci + 1) + " of " + std::to_string(now.chapters.size());
+            const std::string n = TF("Chapter %d of %d", ci + 1, (int)now.chapters.size());
             y += 46;
             gfx::draw_text(c, Face::Sans, 22, x, y, n, t.muted);
             y += 44;
@@ -958,9 +983,11 @@ public:
         draw_progress(c, {x, y, w, 6}, dur > 0 ? (float)(pos / dur) : 0.f);
         y += 20;
         const double speed = p.speed();
-        std::string book = svc::format_duration(pos) + " of " + svc::format_duration(dur) + "   \xC2\xB7   " +
-                           svc::format_duration((dur - pos) / speed) + " left";
-        if (speed != 1) book += " at " + speed_text(speed);
+        const std::string left = svc::format_duration((dur - pos) / speed);
+        const std::string book = TF("%s of %s", svc::format_duration(pos).c_str(), svc::format_duration(dur).c_str()) +
+                                 "   \xC2\xB7   " +
+                                 (speed != 1 ? TF("%s left at %s", left.c_str(), speed_text(speed).c_str())
+                                             : TF("%s left", left.c_str()));
         gfx::draw_text(c, Face::Sans, 23, x, y, book, t.muted);
         y += 70;
         // State, speed and sleep timer.
@@ -973,17 +1000,21 @@ public:
             case audio::State::Playing: state = "Playing"; break;
             case audio::State::Ended: state = "Finished. Press X to listen again."; break;
             case audio::State::Error:
-                state = p.error() + " Press X to try again.";
+                state = TM(p.error()) + " " + T("Press X to try again.");
                 error = true;
                 break;
             default: break;
         }
         if (L().starting()) state = "Starting\xE2\x80\xA6";
-        const Rect pill1{x, y, 210, 56}, pill2{x + 226, y, 330, 56};
+        state = T(state);
+        const std::string speed_label = TF("Speed %s", speed_text(speed).c_str());
+        const std::string sleep_label = TF("Sleep: %s", sleep_text().c_str());
+        const Rect pill1{x, y, std::max(210, gfx::text_width(Face::SansSemiBold, 25, speed_label) + 52), 56};
+        const Rect pill2{pill1.right() + 16, y, std::max(330, gfx::text_width(Face::SansSemiBold, 25, sleep_label) + 52), 56};
         c.fill_rounded(pill1, 28, t.surface);
-        gfx::draw_text(c, Face::SansSemiBold, 25, pill1.x + 26, pill1.y + 13, "Speed " + speed_text(speed), t.text);
+        gfx::draw_text(c, Face::SansSemiBold, 25, pill1.x + 26, pill1.y + 13, speed_label, t.text);
         c.fill_rounded(pill2, 28, t.surface);
-        gfx::draw_text(c, Face::SansSemiBold, 25, pill2.x + 26, pill2.y + 13, "Sleep: " + L().sleep_label(), t.text);
+        gfx::draw_text(c, Face::SansSemiBold, 25, pill2.x + 26, pill2.y + 13, sleep_label, t.text);
         y += 90;
         if (animating()) draw_spinner(c, x + 14, y + 18, 12);
         gfx::draw_wrapped(c, Face::SansSemiBold, 26, animating() ? x + 40 : x, y, w - 40, state, error ? t.error : t.muted, 3, 36);
@@ -996,7 +1027,7 @@ private:
         const int ci = L().chapter_at(pos);
         std::string title = ci >= 0 && !L().now().chapters[ci].title.empty() ? L().now().chapters[ci].title : L().now().title;
         L().add_bookmark(L().now().id, pos, title + " \xC2\xB7 " + svc::format_duration(pos));
-        app().toast("Bookmark added at " + svc::format_duration(pos));
+        app().toast(TF("Bookmark added at %s", svc::format_duration(pos).c_str()));
     }
 
     void menu() {
@@ -1008,7 +1039,7 @@ private:
                                  for (int i = 0; i < (int)L().now().chapters.size(); ++i) {
                                      const auto& ch = L().now().chapters[i];
                                      const double start = ch.start;
-                                     list.push_back({(i == current ? "\xE2\x96\xB6 " : "") + (ch.title.empty() ? "Chapter " + std::to_string(i + 1) : ch.title),
+                                     list.push_back({(i == current ? "\xE2\x96\xB6 " : "") + chapter_name(ch, i),
                                                      [start] { return svc::format_duration(start); }, [start] { L().seek(start); }, nullptr});
                                  }
                                  open_menu("Chapters", std::move(list));
@@ -1053,7 +1084,7 @@ private:
                        [](int d) { L().set_speed(audio::player().speed() + 0.05 * d); }};
         speed.stay_open = true;
         items.push_back(speed);
-        MenuItem sleep{"Sleep timer", [] { return L().sleep_label(); }, nullptr, [](int d) {
+        MenuItem sleep{"Sleep timer", [] { return sleep_text(); }, nullptr, [](int d) {
                            static const int steps[] = {0, 15, 30, 45, 60, 90, -1};
                            int i = 0;
                            const std::string label = L().sleep_label();

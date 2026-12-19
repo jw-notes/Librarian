@@ -19,6 +19,7 @@
 #include "gfx/font.h"
 #include "services/library.h"
 #include "ui/app.h"
+#include "ui/i18n.h"
 #include "ui/overlays.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
@@ -47,6 +48,7 @@ public:
     ~PageViewer() override { save(); }
 
     bool full_screen() const override { return true; }
+    bool mirrored() const override { return false; }
     bool animating() const override { return pending_ > 0 || scroll_ != target_scroll_; }
 
     void update(const Input& in) override {
@@ -105,7 +107,7 @@ public:
         } else if (!error_.empty()) {
             draw_message(c, {0, 0, kWidth, kHeight}, "Could not show this page", error_, true);
         } else {
-            draw_loading(c, {0, 0, kWidth, kHeight}, "Page " + std::to_string(page_ + 1));
+            draw_loading(c, {0, 0, kWidth, kHeight}, TF("Page %d", page_ + 1));
         }
         // The page number fades in after a button press.
         if (now_ms() < show_bar_until_ || !img) {
@@ -268,7 +270,7 @@ private:
                                  std::vector<MenuItem> marks;
                                  const svc::Item* item = svc::library().find(item_.id);
                                  for (const auto& b : item->bookmarks)
-                                     marks.push_back({b.label, nullptr, [this, b] { go(b.at.section, false); }, nullptr});
+                                     marks.push_back({TF("Page %d", b.at.section + 1), nullptr, [this, b] { go(b.at.section, false); }, nullptr});
                                  open_menu("Bookmarks", std::move(marks));
                              },
                              nullptr});

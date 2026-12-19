@@ -72,6 +72,7 @@ public:
     }
 
     bool full_screen() const override { return true; }
+    bool mirrored() const override { return false; }
     bool animating() const override {
         return loading_ || laying_out_ || view_y_ != target_y_ || pointer_.shown() || narrating_ || narr_loading_;
     }
@@ -80,7 +81,9 @@ public:
 
     // ---- input -------------------------------------------------------------------
 
-    void update(const Input& in) override {
+    void update(const Input& raw) override {
+        // In a right-to-left book the next page is to the left.
+        const Input in = layout_ && layout_->rtl ? raw.mirrored() : raw;
         if (desired_style() != style_ || paged_ != wants_paged()) restyle();
 
         if (in.press(kCircle)) {
@@ -107,7 +110,7 @@ public:
             go_section(section_ + 1, Pending::Start);
             narrate_section(section_);
         }
-        if (pointer_.update(in.rx, in.ry, now_ms(), svc::settings().cursor_speed)) request_redraw();
+        if (pointer_.update(raw.rx, raw.ry, now_ms(), svc::settings().cursor_speed)) request_redraw();
         if (in.rx || in.ry) focus_link_ = -1;
         if (in.repeat(kL2)) { pointer_.hide(); move_focus(-1); }
         if (in.repeat(kR2)) { pointer_.hide(); move_focus(1); }
@@ -156,6 +159,9 @@ public:
         c.clear(rc.page);
         const int cw = style_.width, cx = (kWidth - cw) / 2;
 
+        // The lines above and below the text follow the book's direction, or the interface's.
+        const bool rtl = interface_rtl() || (layout_ && layout_->rtl);
+        c.set_mirrored(rtl);
         // Title line.
         const std::string title = src_->title();
         const std::string section = src_->sections() > 1 ? current_heading() : std::string();
@@ -168,17 +174,19 @@ public:
                            pct, rc.muted);
         }
         if (loading_ || laying_out_) draw_spinner(c, kWidth - kMarginX - 110, 52, 12);
+        c.set_mirrored(false);  // the page itself was laid out in its own direction
 
         if (!layout_) {
             const Rect area{0, kTop, kWidth, kContentH};
             if (!error_.empty()) {
-                draw_message(c, area, "Could not open this page", error_ + "\n", true);
+                draw_message(c, area, "Could not open this page", TM(error_) + "\n", true);
                 const int y = area.y + area.h / 2 + 140;
                 const int x = kWidth / 2 - 210;
                 int w = draw_button_glyph(c, kCross, x, y, 40);
-                gfx::draw_text(c, Face::Sans, 26, x + w + 12, y - 17, "Try again", rc.muted);
-                w = draw_button_glyph(c, kCircle, x + 250, y, 40);
-                gfx::draw_text(c, Face::Sans, 26, x + 250 + w + 12, y - 17, "Back", rc.muted);
+                gfx::draw_text(c, Face::Sans, 26, x + w + 12, y - 17, T("Try again"), rc.muted);
+                const int x2 = x + std::max(250, w + 12 + gfx::text_width(Face::Sans, 26, T("Try again")) + 40);
+                w = draw_button_glyph(c, kCircle, x2, y, 40);
+                gfx::draw_text(c, Face::Sans, 26, x2 + w + 12, y - 17, T("Back"), rc.muted);
             } else {
                 draw_loading(c, area, "Loading\xE2\x80\xA6");
             }
@@ -253,6 +261,7 @@ public:
         }
 
         // Bottom line: position.
+        c.set_mirrored(rtl);
         const int by = kHeight - kBottomBar + 14;
         if (!narrating_ && !narr_loading_ && src_->has_narration()) {
             // A talking book: how to have it read aloud.
@@ -262,7 +271,7 @@ public:
         }
         if (narrating_ || narr_loading_) {
             const audio::State st = audio::player().state();
-            std::string label = narr_loading_ ? "Preparing the narrationâ¦"
+            std::string label = narr_loading_ ? "Preparing the narration\xE2\x80\xA6"
                                 : st == audio::State::Paused ? "Narration paused" : "Reading aloud";
             label = T(label);
             const int gx = kMarginX;
@@ -270,9 +279,9 @@ public:
             gfx::draw_text(c, Face::Sans, 22, gx + w + 10, by, label, rc.link);
         }
         if (paged_ && !pages_.empty()) {
-            std::string label = "Page " + std::to_string(page_ + 1) + " of " + std::to_string(pages_.size());
+            std::string label = TF("Page %d of %d", page_ + 1, (int)pages_.size());
             if (src_->sections() > 1)
-                label += "   \xC2\xB7   Chapter " + std::to_string(section_ + 1) + " of " + std::to_string(src_->sections());
+                label += "   \xC2\xB7   " + TF("Chapter %d of %d", section_ + 1, src_->sections());
             const int w = gfx::text_width(Face::Sans, 22, label);
             gfx::draw_text(c, Face::Sans, 22, (kWidth - w) / 2, by, label, rc.muted);
         } else {
@@ -282,9 +291,10 @@ public:
             c.fill_rounded({cx, by + 14, std::max(4, (int)((int64_t)bar_w * std::min(view_y_, max_y) / max_y)), 4}, 2,
                            rc.link);
         }
+        c.set_mirrored(false);
         pointer_.draw(c, hovered_link() >= 0);
         if (pointer_.shown()) gfx::draw_text(c, Face::Sans, 20, kMarginX, kHeight - 38,
-            "Right stick: point    Cross: open link    Options: display", rc.muted);
+            T("Right stick: point    Cross: open link    Options: display"), rc.muted);
     }
 
 private:
@@ -638,7 +648,7 @@ private:
                 open_article(t.url);
                 break;
             case LinkTarget::External:
-                app().toast("Web links cannot be opened here: " + t.url.substr(0, 60));
+                app().toast(TF("Web links cannot be opened here: %s", t.url.substr(0, 60).c_str()));
                 break;
             case LinkTarget::None:
                 app().toast("This link cannot be opened.");
@@ -658,7 +668,7 @@ private:
         }
         c.fill_rounded({x, y, f.w, f.h}, 8, rc.image_placeholder);
         if (gfx::image_state(f.text) == gfx::ImageState::Failed) {
-            const char* label = "Image unavailable";
+            const char* label = T("Image unavailable");
             const int w = gfx::text_width(Face::Sans, 22, label);
             gfx::draw_text(c, Face::Sans, 22, x + (f.w - w) / 2, y + f.h / 2 - 14, label, rc.muted);
         }
@@ -908,8 +918,8 @@ private:
         std::vector<MenuItem> items;
         for (size_t i = 0; i < item->bookmarks.size(); ++i) {
             const svc::Bookmark b = item->bookmarks[i];
-            std::string where = src_->sections() > 1 ? "Ch. " + std::to_string(b.at.section + 1) + "  " : "";
-            items.push_back({where + (b.label.empty() ? "Bookmark" : b.label), nullptr,
+            std::string where = src_->sections() > 1 ? TF("Ch. %d", b.at.section + 1) + "  " : "";
+            items.push_back({where + (b.label.empty() ? T("Bookmark") : b.label), nullptr,
                              [this, b, i] {
                                  std::vector<MenuItem> actions;
                                  actions.push_back({"Go to bookmark", nullptr, [this, b] {

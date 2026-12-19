@@ -112,6 +112,20 @@
     "files": 1
   },
   {
+    "name": "Noto Sans Arabic",
+    "license": "SIL OFL 1.1",
+    "url": "https://github.com/notofonts/arabic/releases/download/NotoSansArabic-v2.013/NotoSansArabic-v2.013.zip",
+    "sha256": "1301aceaea84c501cf2e6dcfb3182e2328c8eae5725817fcb239672bda7154f1",
+    "files": 4
+  },
+  {
+    "name": "Noto Naskh Arabic",
+    "license": "SIL OFL 1.1",
+    "url": "https://github.com/notofonts/arabic/releases/download/NotoNaskhArabic-v2.021/NotoNaskhArabic-v2.021.zip",
+    "sha256": "6c050ab9bd087d69b733c505a7576e60c528c2f33cd7b91005a5bd7da4514032",
+    "files": 2
+  },
+  {
     "name": "GoldHEN Plugins SDK",
     "license": "MIT",
     "url": "https://github.com/GoldHEN/GoldHEN_Plugins_SDK/archive/bcea3c7ef01dac6d7f9f49ebf9e90fe66d86f5f7.tar.gz",

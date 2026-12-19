@@ -39,9 +39,8 @@ int Canvas::px(int v) const { return s_ == 1.f ? v : (int)lroundf(v * s_); }
 
 // Edges are converted (not the size), so neighbouring shapes still meet.
 Rect Canvas::px(const Rect& r) const {
-    if (s_ == 1.f) return r;
     const int x0 = px(r.x), y0 = px(r.y), x1 = px(r.right()), y1 = px(r.bottom());
-    return {x0, y0, x1 - x0, y1 - y0};
+    return {mirrored_ ? pw_ - x1 : x0, y0, x1 - x0, y1 - y0};
 }
 
 void Canvas::push_clip(const Rect& r) {
@@ -144,7 +143,7 @@ void Canvas::fill_vgradient(const Rect& logical, Color top, Color bottom) {
 }
 
 void Canvas::fill_circle(int lcx, int lcy, int lradius, Color c) {
-    const int cx = px(lcx), cy = px(lcy), radius = px(lradius);
+    const int cx = left_px(lcx, 1), cy = px(lcy), radius = px(lradius);
     for (int y = -radius; y <= radius; ++y)
         for (int x = -radius; x <= radius; ++x) {
             const int cov = corner_coverage((float)x, (float)y, radius - 0.5f);
@@ -153,7 +152,7 @@ void Canvas::fill_circle(int lcx, int lcy, int lradius, Color c) {
 }
 
 void Canvas::stroke_circle(int lcx, int lcy, int lradius, int lt, Color c) {
-    const int cx = px(lcx), cy = px(lcy), radius = px(lradius), t = std::max(1, px(lt));
+    const int cx = left_px(lcx, 1), cy = px(lcy), radius = px(lradius), t = std::max(1, px(lt));
     for (int y = -radius; y <= radius; ++y)
         for (int x = -radius; x <= radius; ++x) {
             const int cov = std::max(0, corner_coverage((float)x, (float)y, radius - 0.5f) -
@@ -167,6 +166,10 @@ void Canvas::line(float x0, float y0, float x1, float y1, float thickness, Color
     y0 *= s_;
     x1 *= s_;
     y1 *= s_;
+    if (mirrored_) {
+        x0 = pw_ - x0;
+        x1 = pw_ - x1;
+    }
     thickness = std::max(1.f, thickness * s_);
     // Distance-to-segment coverage over the bounding box: fine for the short
     // strokes used by icons.
@@ -222,12 +225,12 @@ void Canvas::draw_image(const Image& img, int x, int y, int opacity) {
     if (img.px.empty()) return;
     const float k = s_ / img.density;  // real pixels per image pixel
     if (fabsf(k - 1.f) < 0.01f) {
-        blit_raw(img, px(x), px(y), opacity);
+        blit_raw(img, left_px(x, img.w), px(y), opacity);
         return;
     }
     const int dw = std::max(1, (int)lroundf(img.w * k)), dh = std::max(1, (int)lroundf(img.h * k));
     // Only the visible part is resampled.
-    const Rect dest{px(x), px(y), dw, dh};
+    const Rect dest{left_px(x, dw), px(y), dw, dh};
     if (dest.intersect(clip_).empty()) return;
     blit_raw(resampled(img, dw, dh), dest.x, dest.y, opacity);
 }
@@ -258,12 +261,13 @@ void Canvas::draw_image_rounded(const Image& img, int x, int y, int radius) {
     if (img.px.empty()) return;
     const float k = s_ / img.density;
     if (fabsf(k - 1.f) < 0.01f) {
-        blit_rounded_raw(img, px(x), px(y), px(radius));
+        blit_rounded_raw(img, left_px(x, img.w), px(y), px(radius));
         return;
     }
     const int dw = std::max(1, (int)lroundf(img.w * k)), dh = std::max(1, (int)lroundf(img.h * k));
-    if (Rect{px(x), px(y), dw, dh}.intersect(clip_).empty()) return;
-    blit_rounded_raw(resampled(img, dw, dh), px(x), px(y), px(radius));
+    const int left = left_px(x, dw);
+    if (Rect{left, px(y), dw, dh}.intersect(clip_).empty()) return;
+    blit_rounded_raw(resampled(img, dw, dh), left, px(y), px(radius));
 }
 
 void Canvas::blit_rounded_raw(const Image& img, int x, int y, int radius) {

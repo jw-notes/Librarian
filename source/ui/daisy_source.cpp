@@ -16,6 +16,7 @@
 #include "platform/platform.h"
 #include "services/library.h"
 #include "ui/app.h"
+#include "ui/i18n.h"
 #include "ui/reader.h"
 
 namespace ui {
@@ -70,7 +71,7 @@ void open_daisy(const svc::Item& item) {
     static bool opening = false;
     if (opening) return;
     opening = true;
-    app().toast("Opening " + item.title + "\xE2\x80\xA6");
+    app().toast(TF("Opening %s\xE2\x80\xA6", item.title.c_str()));
     const std::string path = item.path;
     lib::async<std::pair<std::shared_ptr<doc::Daisy>, std::string>>(
         nullptr,

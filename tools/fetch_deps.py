@@ -30,6 +30,7 @@ MINIMP3 = "ea99364f61c14656440e8d77e9c233ccf3124633"
 DR_LIBS = "dfe8377631000664666519fdb83da193fd8037f4"
 GOLDHEN_SDK = "bcea3c7ef01dac6d7f9f49ebf9e90fe66d86f5f7"
 NOTO = "https://github.com/notofonts/latin-greek-cyrillic/releases/download"
+NOTO_ARABIC = "https://github.com/notofonts/arabic/releases/download"
 
 DEPS = [
     {"name": "stb_image", "license": "MIT / public domain",
@@ -108,6 +109,20 @@ DEPS = [
     {"name": "Noto Sans JP", "license": "SIL OFL 1.1",
      "url": "https://github.com/notofonts/noto-cjk/raw/Sans2.004/Sans/SubsetOTF/JP/NotoSansJP-Regular.otf",
      "files": {"NotoSansJP-Regular.otf": "fonts/NotoSansJP-Regular.otf"}},
+    # Arabic for the interface and for reading. These fonts map the joined letter
+    # shapes (Arabic Presentation Forms) that gfx/bidi.cpp asks for.
+    {"name": "Noto Sans Arabic", "license": "SIL OFL 1.1",
+     "url": f"{NOTO_ARABIC}/NotoSansArabic-v2.013/NotoSansArabic-v2.013.zip",
+     "sha256": "1301aceaea84c501cf2e6dcfb3182e2328c8eae5725817fcb239672bda7154f1",
+     "files": {"NotoSansArabic/unhinted/ttf/NotoSansArabic-Regular.ttf": "fonts/NotoSansArabic-Regular.ttf",
+               "NotoSansArabic/unhinted/ttf/NotoSansArabic-SemiBold.ttf": "fonts/NotoSansArabic-SemiBold.ttf",
+               "NotoSansArabic/unhinted/ttf/NotoSansArabic-Bold.ttf": "fonts/NotoSansArabic-Bold.ttf",
+               "OFL.txt": "fonts/OFL-Arabic.txt"}},
+    {"name": "Noto Naskh Arabic", "license": "SIL OFL 1.1",
+     "url": f"{NOTO_ARABIC}/NotoNaskhArabic-v2.021/NotoNaskhArabic-v2.021.zip",
+     "sha256": "6c050ab9bd087d69b733c505a7576e60c528c2f33cd7b91005a5bd7da4514032",
+     "files": {"NotoNaskhArabic/unhinted/ttf/NotoNaskhArabic-Regular.ttf": "fonts/NotoNaskhArabic-Regular.ttf",
+               "NotoNaskhArabic/unhinted/ttf/NotoNaskhArabic-Bold.ttf": "fonts/NotoNaskhArabic-Bold.ttf"}},
     # USB drives: GoldHEN's sandbox escape (syscall 500, GoldHEN 2.3+). Only the
     # SDK command wrappers and the syscall stub are built.
     {"name": "GoldHEN Plugins SDK", "license": "MIT",

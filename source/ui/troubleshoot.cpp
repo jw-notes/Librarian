@@ -10,6 +10,7 @@
 #include "net/url.h"
 #include "services/settings.h"
 #include "ui/app.h"
+#include "ui/i18n.h"
 #include "ui/widgets.h"
 
 namespace ui {
@@ -143,9 +144,8 @@ Diagnosis diagnose_audiobookshelf(int status, const std::string& error) {
     return d;
 }
 
-}  // namespace
-
-Diagnosis diagnose(Service service, int status, const std::string& error) {
+// In English; diagnose() translates it.
+Diagnosis diagnose_in_english(Service service, int status, const std::string& error) {
     if (service == Service::Audiobookshelf) return diagnose_audiobookshelf(status, error);
     const svc::Settings& s = svc::settings();
     const bool kiwix = service == Service::Kiwix;
@@ -251,6 +251,15 @@ Diagnosis diagnose(Service service, int status, const std::string& error) {
     return d;
 }
 
+}  // namespace
+
+Diagnosis diagnose(Service service, int status, const std::string& error) {
+    Diagnosis d = diagnose_in_english(service, status, error);
+    d.title = TM(d.title);
+    for (std::string& step : d.steps) step = TM(step);
+    return d;
+}
+
 namespace {
 
 class TroubleshootScreen : public Screen {
@@ -283,9 +292,10 @@ public:
         c.fill_rounded({x, y0, w, h}, 22, t.surface);
         int y = y0 + 44;
         gfx::draw_text(c, Face::SansSemiBold, 24, x + pad, y,
-                       service_ == Service::Kiwix     ? "TROUBLESHOOTING  \xC2\xB7  KIWIX"
-                       : service_ == Service::Calibre ? "TROUBLESHOOTING  \xC2\xB7  CALIBRE-WEB"
-                                                      : "TROUBLESHOOTING  \xC2\xB7  AUDIOBOOKSHELF",
+                       std::string(T("TROUBLESHOOTING")) + "  \xC2\xB7  " +
+                           (service_ == Service::Kiwix     ? "KIWIX"
+                            : service_ == Service::Calibre ? "CALIBRE-WEB"
+                                                           : "AUDIOBOOKSHELF"),
                        t.accent);
         y += 52;
         for (const auto& line : title) {
@@ -293,7 +303,7 @@ public:
             y += 50;
         }
         y += 6;
-        gfx::draw_text(c, Face::Sans, 22, x + pad, y, gfx::ellipsize(Face::Sans, 22, error_, w - 2 * pad), t.faint);
+        gfx::draw_text(c, Face::Sans, 22, x + pad, y, gfx::ellipsize(Face::Sans, 22, TM(error_), w - 2 * pad), t.faint);
         y += 64;
         for (size_t i = 0; i < steps.size(); ++i) {
             c.fill_circle(x + pad + 18, y + 18, 18, t.surface_hi);

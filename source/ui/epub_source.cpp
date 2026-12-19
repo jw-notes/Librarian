@@ -13,6 +13,7 @@
 #include "gfx/image_cache.h"
 #include "platform/platform.h"
 #include "ui/app.h"
+#include "ui/i18n.h"
 #include "ui/reader.h"
 
 namespace ui {
@@ -54,7 +55,7 @@ public:
             if (c >= 0) items.push_back({e.title, c, e.anchor, -1, e.level});
         }
         if (items.empty())
-            for (int i = 0; i < sections(); ++i) items.push_back({"Chapter " + std::to_string(i + 1), i, "", -1, 1});
+            for (int i = 0; i < sections(); ++i) items.push_back({TF("Chapter %d", i + 1), i, "", -1, 1});
         return items;
     }
 

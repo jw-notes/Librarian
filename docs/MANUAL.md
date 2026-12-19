@@ -17,7 +17,7 @@ Built with the OpenOrbis toolchain. Everything is drawn by Librarian itself at 1
 
 ## Features
 
-Librarian 01.00 has been tested on a PS4 (firmware 14.00 with GoldHEN, USB drives read through GoldHEN's FTP server).
+Librarian 01.00 has been tested on a PS4 (firmware 14.00 with GoldHEN, USB drives read through GoldHEN's FTP server). What 01.01 adds (Arabic, the complete translations) has been tested with the PC build only.
 
 | Area | What works |
 |---|---|
@@ -32,7 +32,7 @@ Librarian 01.00 has been tested on a PS4 (firmware 14.00 with GoldHEN, USB drive
 | Catalogues | Calibre-Web (browse, search, download, sign-in, upload), Project Gutenberg and other OPDS 1 catalogues |
 | Audiobooks | Audiobookshelf (sign-in, libraries, search, streaming, chapters, 0.5–3× speed, bookmarks, sleep timer, progress sync, downloads, offline listening), LibriVox, your own folders (MP3, M4A / M4B, AAC, FLAC, Opus, Ogg Vorbis) |
 | Local library | USB drives and the console, sorted onto shelves, with covers (the book's own, a picture beside it, or one from Open Library); progress follows a book from slot to slot |
-| Interface | 720p, 1080p and 2160p; English, Japanese, Portuguese (Brazil), German, French and Spanish; settings kept encrypted |
+| Interface | 720p, 1080p and 2160p; English, Japanese, Portuguese (Brazil), German, French, Spanish and Arabic (mirrored, right to left); settings kept encrypted |
 
 ### Limits
 
@@ -154,8 +154,10 @@ Librarian 01.00 has been tested on a PS4 (firmware 14.00 with GoldHEN, USB drive
 
 ### Languages
 
-- Settings › Appearance › **Language**: Auto (the PS4's system language), English, 日本語, Português (Brasil), Deutsch, Français or Español. Japanese uses Noto Sans JP, shipped in the package.
-- Menus, buttons, messages and Settings are translated; some longer explanations are still in English. Book titles, articles and anything a server sends are shown as they are.
+- Settings › Appearance › **Language**: Auto (the PS4's system language), English, 日本語, Português (Brasil), Deutsch, Français, Español or العربية. Japanese uses Noto Sans JP and Arabic uses Noto Sans Arabic and Noto Naskh Arabic, shipped in the package.
+- The whole interface is translated: menus, buttons, messages, explanations and troubleshooting steps. The licence texts in Settings › About stay in English. Book titles, articles and anything a server sends are shown as they are.
+- With **Arabic** the interface is mirrored: sections, lists and menus run from right to left, and Left and Right follow what is on screen (L1 goes to the section on its left). The audiobook player, PDF pages, comics and tables keep their own direction. The keyboard opens with Arabic letters for searches; R2 switches to Latin letters and symbols.
+- **Arabic books and articles** are read right to left whatever the interface language: joined letters, vowel signs, lists, quotes and table columns from the right, and numbers and Latin words in their own order. In such a book, Left turns to the next page. Persian and Urdu letters are joined too (in the naskh style); some letters of other languages written in Arabic script are shown unjoined. Hebrew has no font in the package.
 
 ### Resolution
 
@@ -286,6 +288,7 @@ Required notices: *Code from FAAD2 is copyright (c) Nero AG, www.nero.com.* *Thi
 - [libarchive](https://www.libarchive.org) 3.7.7 RAR / RAR5 readers (BSD-2-Clause; its BLAKE2 files CC0-1.0, OpenSSL or Apache-2.0) for CBR
 - [Monocypher](https://monocypher.org) 4.0.2 (CC0-1.0 or BSD-2-Clause), which encrypts settings.json
 - [Noto Sans JP](https://github.com/notofonts/noto-cjk) 2.004 (SIL OFL 1.1), for Japanese
+- [Noto Sans Arabic](https://github.com/notofonts/arabic) 2.013 and [Noto Naskh Arabic](https://github.com/notofonts/arabic) 2.021 (SIL OFL 1.1), for Arabic
 - [zstd](https://github.com/facebook/zstd) 1.5.6 decoder (BSD-3-Clause) and [XZ Embedded](https://tukaani.org/xz/embedded.html) 2024-12-30 (0BSD), for ZIM files
 - [libwebp](https://github.com/webmproject/libwebp) 1.4.0 decoder (BSD-3-Clause), [miniz](https://github.com/richgel999/miniz) 3.0.2 (MIT), [stb_image, stb_image_write, stb_truetype](https://github.com/nothings/stb) (MIT or public domain)
 - [Noto Sans, Noto Serif, Noto Sans Mono](https://github.com/notofonts/latin-greek-cyrillic) (SIL Open Font License 1.1; `OFL.txt` is shipped with the fonts in the package)

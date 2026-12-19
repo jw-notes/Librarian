@@ -18,6 +18,7 @@
 #include "services/library.h"
 #include "services/settings.h"
 #include "ui/app.h"
+#include "ui/i18n.h"
 #include "ui/overlays.h"
 #include "ui/pdf_view.h"
 #include "ui/pointer.h"
@@ -48,6 +49,7 @@ public:
     }
     ~PdfReader() override { save(true); }
     bool full_screen() const override { return true; }
+    bool mirrored() const override { return false; }
     bool animating() const override { return busy_ || pointer_.shown() || now_ms() < bar_until_; }
     void resumed() override { pointer_.hide(); last_tick_ = 0; bar_until_ = now_ms() + 3000; }
 
@@ -123,11 +125,11 @@ public:
         if (now_ms() < bar_until_ || frames.empty()) {
             c.fill_rounded({240, 934, 1440, 114}, 18, gfx::with_alpha(gfx::rgb(0x18202D), 240));
             const int percent = metadata_.count(page_) ? (int)std::lround(view_.scale() / (96.f / 72) * 100) : view_.zoom;
-            const std::string label = "Page " + std::to_string(page_ + 1) + " / " + std::to_string(doc_->page_count()) +
-                "   |   " + std::to_string(percent) + "%   |   " + (pan_mode_ ? "Pan mode (R3: cursor)" : "Cursor mode (R3: pan)");
+            const std::string label = TF("Page %d / %d", page_ + 1, doc_->page_count()) +
+                "   |   " + std::to_string(percent) + "%   |   " + T(pan_mode_ ? "Pan mode (R3: cursor)" : "Cursor mode (R3: pan)");
             gfx::draw_text(c, gfx::Face::SansSemiBold, 26, 270, 950, label, gfx::rgb(0xFFFFFF));
             gfx::draw_text(c, gfx::Face::Sans, 22, 270, 993,
-                "Left stick: scroll   L2/R2: zoom   Triangle: pages   Square: bookmark   Options: PDF tools", gfx::rgb(0xC4CDDB));
+                T("Left stick: scroll   L2/R2: zoom   Triangle: pages   Square: bookmark   Options: PDF tools"), gfx::rgb(0xC4CDDB));
         }
         pointer_.draw(c, hit.link >= 0);
     }
@@ -276,7 +278,7 @@ private:
             pointer_.hide();
         } else {
             open_menu("External PDF link", {{"Close", nullptr, [] {}, nullptr}},
-                      "Web links cannot be opened here: " + link.uri);
+                      TF("Web links cannot be opened here: %s", link.uri.c_str()));
         }
     }
     void changed() { ++generation_; error_.clear(); pointer_.hide(); bar_until_ = now_ms() + 3000; schedule(); }
@@ -345,7 +347,7 @@ private:
         svc::library().add_bookmark(item_.id, b); app().toast("Bookmark added");
     }
     void jump() {
-        open_keyboard("Go to page (1-" + std::to_string(doc_->page_count()) + ")", std::to_string(page_ + 1), KeyboardKind::Text,
+        open_keyboard(TF("Go to page (1-%d)", doc_->page_count()), std::to_string(page_ + 1), KeyboardKind::Text,
             [this](const std::string& text) {
                 char* end = nullptr; const long page = strtol(text.c_str(), &end, 10);
                 if (text.empty() || !end || *end || page < 1 || page > doc_->page_count()) app().toast("Enter a valid page number.");
@@ -368,7 +370,7 @@ private:
             {"Bookmarks", nullptr, [this] {
                 std::vector<MenuItem> marks;
                 if (const auto* item = svc::library().find(item_.id)) for (const auto& b : item->bookmarks)
-                    marks.push_back({b.label, nullptr, [this, b] {
+                    marks.push_back({TF("Page %d", b.at.section + 1), nullptr, [this, b] {
                         history_.push_back({page_, view_}); go(b.at.section);
                         resume_ = b.at; restore_ = true;
                         // Reuse the resume loader even for metadata already cached.
@@ -392,7 +394,7 @@ private:
             {"Page navigation", nullptr, [this] { navigation(); }, nullptr},
             {"Jump to page", nullptr, [this] { jump(); }, nullptr},
             {"Contents", nullptr, [this] { contents(); }, nullptr},
-            {"Rotation", [this] { return std::to_string(view_.rotation * 90) + " degrees"; }, nullptr, [this](int d) { rotate(d); }},
+            {"Rotation", [this] { return TF("%d degrees", view_.rotation * 90); }, nullptr, [this](int d) { rotate(d); }},
             {"Continuous scrolling", [] { return std::string(svc::settings().pdf_continuous ? "On" : "Off"); }, nullptr,
                 [this](int) { svc::settings().pdf_continuous = !svc::settings().pdf_continuous; view_.clamp(svc::settings().pdf_continuous, page_ == doc_->page_count() - 1); changed(); preferences(); }},
             {"Background", [] { const char* names[] = {"Dark", "Grey", "Sepia", "Black"}; return std::string(names[svc::settings().pdf_background]); }, nullptr,

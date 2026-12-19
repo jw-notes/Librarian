@@ -35,7 +35,7 @@ std::string clock_text() {
     gmtime_r(&now, &t);
     char text[16];
     if (clock_24h()) snprintf(text, sizeof text, "%02d:%02d", t.tm_hour, t.tm_min);
-    else snprintf(text, sizeof text, "%d:%02d %s", (t.tm_hour + 11) % 12 + 1, t.tm_min, t.tm_hour < 12 ? "AM" : "PM");
+    else snprintf(text, sizeof text, "%d:%02d %s", (t.tm_hour + 11) % 12 + 1, t.tm_min, T(t.tm_hour < 12 ? "AM" : "PM"));
     return text;
 }
 
@@ -43,6 +43,8 @@ std::string clock_text() {
 static void draw_logo(Canvas& c, int x, int y, int size) {
     const Theme& t = theme();
     const int w = size / 5;
+    const gfx::MirrorScope upright(c, false);
+    x = upright.x(x, size);
     c.fill_rounded({x, y + size / 6, w, size - size / 6}, 3, t.accent);
     c.fill_rounded({x + w + 4, y, w, size}, 3, gfx::mix(t.accent, t.text, 120));
     // A leaning third book.
@@ -75,10 +77,11 @@ void draw_header(Canvas& c, Tab active) {
                        tab_name(tab), on ? t.accent_text : t.muted);
         x += w + gap;
     }
-    // L1 / R1 either side of the tabs.
+    // L1 / R1 either side of the tabs, each on its own side of the controller.
+    const bool rtl = c.mirrored();
     const int first_x = (c.width() - total) / 2;
-    draw_button_glyph(c, kL1, first_x - 54, y + h / 2, 30);
-    draw_button_glyph(c, kR1, x - gap + 14, y + h / 2, 30);
+    draw_button_glyph(c, rtl ? kR1 : kL1, first_x - 54, y + h / 2, 30);
+    draw_button_glyph(c, rtl ? kL1 : kR1, x - gap + 14, y + h / 2, 30);
 
     const std::string clock = clock_text();
     const int cw = gfx::text_width(Face::SansSemiBold, 28, clock);
@@ -191,7 +194,7 @@ void draw_loading(Canvas& c, const Rect& area, const std::string& label_en) {
 
 void draw_message(Canvas& c, const Rect& area, const std::string& title_en, const std::string& body_en, bool error) {
     const Theme& t = theme();
-    const std::string title = T(title_en), body = T(body_en);
+    const std::string title = T(title_en), body = TM(body_en);
     const int width = std::min(area.w, 1100);
     const auto lines = gfx::wrap_text(Face::Sans, kBodyPx, body, width, 8);
     const int line_h = gfx::font_metrics(Face::Sans, kBodyPx).line_height + 6;

@@ -21,6 +21,7 @@
 #include "services/settings.h"
 #include "services/zim_shelf.h"
 #include "ui/app.h"
+#include "ui/i18n.h"
 #include "ui/kiwix_screens.h"
 #include "ui/openers.h"
 #include "ui/overlays.h"
@@ -76,12 +77,12 @@ std::string language_name(const std::string& code) {
         {"por", "Portuguese"}, {"nld", "Dutch"}, {"rus", "Russian"}, {"jpn", "Japanese"}, {"zho", "Chinese"},
         {"ara", "Arabic"},  {"pol", "Polish"},   {"swe", "Swedish"}, {"mul", "Multilingual"}};
     for (const auto& [c, n] : names)
-        if (code == c) return n;
+        if (code == c) return T(n);
     return code;
 }
 
 std::string count_label(const svc::ZimBook& b) {
-    std::string meta = lib::format_count(b.articles) + " articles";
+    std::string meta = TF("%s articles", lib::format_count(b.articles).c_str());
     if (!b.language.empty()) meta += "  \xC2\xB7  " + language_name(b.language);
     return meta;
 }
@@ -162,7 +163,7 @@ public:
 
     void add_menu_items(std::vector<MenuItem>& items) override {
         const std::string content = content_, title = collection_title_;
-        items.push_back({"Search " + (title.empty() ? std::string("this collection") : title), nullptr,
+        items.push_back({title.empty() ? std::string("Search this collection") : TF("Search %s", title.c_str()), nullptr,
                          [content, title] { open_kiwix_search(content, title); }, nullptr});
         items.push_back({"Random article", nullptr, [this, content] {
                              if (open_url) open_url(svc::kiwix::random_url(origin_of(url_), content));
@@ -286,23 +287,23 @@ public:
         const auto books = cards();
         if (books.empty()) {
             if (loading_ || svc::zim_shelf().scanning()) {
-                draw_loading(c, area, server().empty() ? std::string("Looking for ZIM files") : "Loading collections from " + server());
+                draw_loading(c, area, server().empty() ? std::string("Looking for ZIM files") : TF("Loading collections from %s", server().c_str()));
             } else if (error_.empty()) {
                 draw_message(c, area, "No collections", "The server lists no ZIM files.");
             } else {
                 const Diagnosis d = diagnose(Service::Kiwix, status_, error_);
                 draw_message(c, area, d.title.empty() ? "Could not load the collections" : d.title,
-                             error_ + " Press Square for troubleshooting steps, or X to try again.", true);
+                             TM(error_) + " " + T("Press Square for troubleshooting steps, or X to try again."), true);
             }
             return;
         }
-        gfx::draw_text(c, Face::SansBold, kTitlePx, kMarginX, kContentTop, "Knowledge", t.text);
+        gfx::draw_text(c, Face::SansBold, kTitlePx, kMarginX, kContentTop, T("Knowledge"), t.text);
         std::string count;
         const size_t local = catalog_cache().local.size(), remote = books.size() - local;
-        if (remote) count = std::to_string(remote) + " on " + server();
-        else if (!server().empty() && !error_.empty() && !loading_) count = "Your server did not answer";
-        if (local) count += (count.empty() ? "" : "  \xC2\xB7  ") + std::to_string(local) + " on this PS4 and USB drives";
-        gfx::draw_text(c, Face::Sans, kSmallPx, kMarginX + gfx::text_width(Face::SansBold, kTitlePx, "Knowledge") + 28,
+        if (remote) count = TF("%d on %s", (int)remote, server().c_str());
+        else if (!server().empty() && !error_.empty() && !loading_) count = T("Your server did not answer");
+        if (local) count += (count.empty() ? "" : "  \xC2\xB7  ") + TF("%d on this PS4 and USB drives", (int)local);
+        gfx::draw_text(c, Face::Sans, kSmallPx, kMarginX + gfx::text_width(Face::SansBold, kTitlePx, T("Knowledge")) + 28,
                        kContentTop + 18, count, t.muted);
 
         const int gap = 24, card_w = (kContentW - (kCols - 1) * gap) / kCols, card_h = 222;
@@ -328,7 +329,7 @@ public:
                 y += 38;
             }
             std::string meta = count_label(b);
-            if (b.local) meta = std::string(b.on_usb ? "USB drive" : "This PS4") + "  \xC2\xB7  " + meta;
+            if (b.local) meta = std::string(T(b.on_usb ? "USB drive" : "This PS4")) + "  \xC2\xB7  " + meta;
             gfx::draw_text(c, Face::Sans, 21, tx, y + 4, gfx::ellipsize(Face::Sans, 21, meta, tw), b.local ? t.accent : t.muted);
             gfx::draw_wrapped(c, Face::Sans, 22, r.x + 24, r.y + 138, r.w - 48, b.summary, t.muted, 2, 31);
         }
@@ -366,10 +367,10 @@ private:
         const char* glyph = "+";
         gfx::draw_text(c, Face::SansBold, 64, icon.x + (icon.w - gfx::text_width(Face::SansBold, 64, glyph)) / 2,
                        icon.y + (icon.h - gfx::font_metrics(Face::SansBold, 64).line_height) / 2, glyph, t.accent_text);
-        gfx::draw_text(c, Face::SansSemiBold, 29, r.x + 144, r.y + 26, "Kiwix online library", t.text);
+        gfx::draw_text(c, Face::SansSemiBold, 29, r.x + 144, r.y + 26, T("Kiwix online library"), t.text);
         gfx::draw_text(c, Face::Sans, 21, r.x + 144, r.y + 68, "library.kiwix.org", t.muted);
         gfx::draw_wrapped(c, Face::Sans, 22, r.x + 24, r.y + 138, r.w - 48,
-                          "Find more collections, download them, or send them to your server.", t.muted, 2, 31);
+                          T("Find more collections, download them, or send them to your server."), t.muted, 2, 31);
     }
 
     void refresh() {
@@ -441,13 +442,13 @@ public:
         y += gfx::draw_wrapped(c, Face::Sans, 24, info.x + 40, y, info.w - 80, book_.summary, t.muted, 4, 34) + 24;
         auto fact = [&](const std::string& k, const std::string& v) {
             if (v.empty()) return;
-            gfx::draw_text(c, Face::Sans, 22, info.x + 40, y, k, t.faint);
+            gfx::draw_text(c, Face::Sans, 22, info.x + 40, y, T(k), t.faint);
             gfx::draw_text(c, Face::SansSemiBold, 22, info.x + 230, y, gfx::ellipsize(Face::SansSemiBold, 22, v, info.w - 270), t.text);
             y += 38;
         };
         fact("Articles", lib::format_count(book_.articles));
         if (book_.local) {
-            fact("Stored on", book_.on_usb ? "USB drive" : "This PS4");
+            fact("Stored on", T(book_.on_usb ? "USB drive" : "This PS4"));
             fact("Size", lib::format_bytes(book_.size));
         }
         if (book_.media) fact("Media", lib::format_count(book_.media));
@@ -461,7 +462,7 @@ public:
         for (int i = nav_.top; i < std::min((int)rows_.size(), nav_.top + kVisible); ++i) {
             const Row& row = rows_[i];
             if (row.header) {
-                gfx::draw_text(c, Face::SansSemiBold, 24, lx + 8, ly + 26, row.title, t.muted);
+                gfx::draw_text(c, Face::SansSemiBold, 24, lx + 8, ly + 26, T(row.title), t.muted);
                 ly += kRowH;
                 continue;
             }
@@ -470,9 +471,9 @@ public:
             draw_panel(c, r, on);
             if (on) draw_focus(c, r, 14);
             gfx::draw_text(c, row.action_row ? Face::SansSemiBold : Face::Sans, 28, r.x + 28, r.y + 10,
-                           gfx::ellipsize(Face::Sans, 28, row.title, r.w - 56), t.text);
+                           gfx::ellipsize(Face::Sans, 28, row.action_row ? T(row.title) : row.title, r.w - 56), t.text);
             if (!row.detail.empty())
-                gfx::draw_text(c, Face::Sans, 21, r.x + 28, r.y + 48, gfx::ellipsize(Face::Sans, 21, row.detail, r.w - 56), t.muted);
+                gfx::draw_text(c, Face::Sans, 21, r.x + 28, r.y + 48, gfx::ellipsize(Face::Sans, 21, T(row.detail), r.w - 56), t.muted);
             ly += kRowH;
         }
         draw_scrollbar(c, {kWidth - kMarginX + 30, kContentTop, 8, kVisible * kRowH}, nav_.top, kVisible, (int)rows_.size());
@@ -498,9 +499,10 @@ private:
                          [b, srv] { open_article(svc::kiwix::random_url(srv, b.content), b.title); }, false, true});
         if (b.local) {
             rows_.push_back({"Delete this file", b.file, [this, b] {
-                                 confirm("Delete " + b.title + "?",
-                                         "The file " + lib::file_name(b.file) + " (" + lib::format_bytes(b.size) +
-                                             ") is deleted from " + (b.on_usb ? "the USB drive." : "this PS4."),
+                                 confirm(TF("Delete %s?", b.title.c_str()),
+                                         TF(b.on_usb ? "The file %s (%s) is deleted from the USB drive."
+                                                     : "The file %s (%s) is deleted from this PS4.",
+                                            lib::file_name(b.file).c_str(), lib::format_bytes(b.size).c_str()),
                                          "Delete", [this, b] { remove(b); });
                              },
                              false, true});
@@ -521,14 +523,14 @@ private:
 
     void add_article(const svc::Item& it) {
         const svc::Item copy = it;
-        std::string detail = it.favourite ? "Favourite" : "";
-        if (!it.bookmarks.empty()) detail += (detail.empty() ? "" : "  \xC2\xB7  ") + std::to_string(it.bookmarks.size()) + " bookmark" + (it.bookmarks.size() == 1 ? "" : "s");
-        if (it.progress > 0.02f) detail += (detail.empty() ? "" : "  \xC2\xB7  ") + std::to_string((int)(it.progress * 100)) + "% read";
+        std::string detail = it.favourite ? T("Favourite") : "";
+        if (!it.bookmarks.empty()) detail += (detail.empty() ? "" : "  \xC2\xB7  ") + (it.bookmarks.size() == 1 ? std::string(T("1 bookmark")) : TF("%d bookmarks", (int)it.bookmarks.size()));
+        if (it.progress > 0.02f) detail += (detail.empty() ? "" : "  \xC2\xB7  ") + TF("%d%% read", (int)(it.progress * 100));
         rows_.push_back({it.title, detail, [copy] { open_item(copy); }});
     }
 
     void remove(const svc::ZimBook& b) {
-        app().toast("Deletingâ¦");
+        app().toast("Deleting\xE2\x80\xA6");
         const std::string content = b.content;
         lib::async<std::string>(
             token_,
@@ -557,7 +559,7 @@ public:
     bool animating() const override { return busy_ > 0; }
 
     void ask() {
-        open_keyboard("Search " + title_, query_, KeyboardKind::Text, [this](const std::string& q) {
+        open_keyboard(TF("Search %s", title_.c_str()), query_, KeyboardKind::Text, [this](const std::string& q) {
             if (lib::trim(q).empty()) {
                 if (query_.empty()) app().pop();
                 return;
@@ -593,12 +595,12 @@ public:
         const Theme& t = theme();
         const Rect area{kMarginX, kContentTop, kContentW, kFooterTop - kContentTop};
         if (query_.empty()) {
-            draw_message(c, area, "Search " + title_, "Press Square to type what you are looking for.");
+            draw_message(c, area, TF("Search %s", title_.c_str()), "Press Square to type what you are looking for.");
             return;
         }
         gfx::draw_text(c, Face::SansBold, 40, kMarginX, kContentTop, gfx::ellipsize(Face::SansBold, 40, "\xE2\x80\x9C" + query_ + "\xE2\x80\x9D", 1000), t.text);
         std::string sub = title_;
-        if (total_ > 0) sub += "  \xC2\xB7  " + lib::format_count(total_) + " full-text results";
+        if (total_ > 0) sub += "  \xC2\xB7  " + TF("%s full-text results", lib::format_count(total_).c_str());
         gfx::draw_text(c, Face::Sans, kSmallPx, kMarginX, kContentTop + 56, sub, t.muted);
         if (rows_.empty()) {
             if (busy_) draw_loading(c, area, "Searching\xE2\x80\xA6");
@@ -616,16 +618,16 @@ public:
             const Row& row = rows_[i];
             const bool on = i == nav_.index;
             if (row.header) {
-                gfx::draw_text(c, Face::SansSemiBold, 23, kMarginX + 8, y + 30, row.title, t.muted);
+                gfx::draw_text(c, Face::SansSemiBold, 23, kMarginX + 8, y + 30, T(row.title), t.muted);
                 y += kRowH;
                 continue;
             }
             const Rect r{kMarginX, y, kContentW, kRowH - 10};
             draw_panel(c, r, on);
             if (on) draw_focus(c, r, 14);
-            gfx::draw_text(c, Face::SansSemiBold, 28, r.x + 28, r.y + 12, gfx::ellipsize(Face::SansSemiBold, 28, row.title, r.w - 260), row.more ? t.accent : t.text);
+            gfx::draw_text(c, Face::SansSemiBold, 28, r.x + 28, r.y + 12, gfx::ellipsize(Face::SansSemiBold, 28, row.more ? T(row.title) : row.title, r.w - 260), row.more ? t.accent : t.text);
             if (!row.words.empty()) {
-                const std::string w = row.words + " words";
+                const std::string w = TF("%s words", row.words.c_str());
                 gfx::draw_text(c, Face::Sans, 21, r.right() - 28 - gfx::text_width(Face::Sans, 21, w), r.y + 18, w, t.faint);
             }
             if (!row.snippet.empty())
@@ -757,7 +759,7 @@ void open_zim_file(const std::string& path) {
         std::string error;
         bool ok = false;
     };
-    app().toast("Opening the collectionâ¦");
+    app().toast("Opening the collection\xE2\x80\xA6");
     lib::async<Result>(
         lib::make_token(),
         [path]() {

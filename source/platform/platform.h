@@ -87,7 +87,7 @@ std::string data_root();
 // nothing is available.
 std::string device_secret();
 // The console's system language as Librarian's language code ("en", "ja",
-// "pt-BR", "de", "fr", "es"); "en" for any other. Host: LIBRARIAN_LANG.
+// "pt-BR", "de", "fr", "es", "ar"); "en" for any other. Host: LIBRARIAN_LANG.
 std::string system_language();
 // Read-only files shipped in the package (fonts): /app0/assets on the console.
 std::string assets_root();

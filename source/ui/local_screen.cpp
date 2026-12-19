@@ -119,22 +119,31 @@ public:
 
     void draw(gfx::Canvas& c) override {
         const Theme& t = theme();
-        gfx::draw_text(c, Face::SansBold, kTitlePx, kMarginX, kContentTop, "Local Library", t.text);
-        int x = kMarginX + gfx::text_width(Face::SansBold, kTitlePx, "Local Library") + 50;
-        for (int i = 0; i < (int)Filter::Count; ++i) {
-            const char* name = T(kFilterNames[i]);
-            const int w = gfx::text_width(Face::SansSemiBold, 24, name) + 44;
-            const bool on = (int)filter_ == i;
-            c.fill_rounded({x, kContentTop + 6, w, 48}, 24, on ? t.accent : t.surface);
-            gfx::draw_text(c, Face::SansSemiBold, 24, x + 22, kContentTop + 15, name, on ? t.accent_text : t.muted);
-            x += w + 12;
-        }
-        // Status: drives, scanning, search.
+        gfx::draw_text(c, Face::SansBold, kTitlePx, kMarginX, kContentTop, T("Local Library"), t.text);
+        int x = kMarginX + gfx::text_width(Face::SansBold, kTitlePx, T("Local Library"));
+        // Drives, scanning, search: beside the filters, which move closer
+        // together when the names are long (German).
         std::string status;
         const int drives = svc::local_library().drives();
-        status = drives == 0 ? "No USB drive" : drives == 1 ? "1 USB drive" : std::to_string(drives) + " USB drives";
-        if (svc::local_library().scanning()) status += "  \xC2\xB7  Looking for documents\xE2\x80\xA6";
-        if (!query_.empty()) status = "\xE2\x80\x9C" + query_ + "\xE2\x80\x9D  \xC2\xB7  " + std::to_string(count()) + " found  \xC2\xB7  " + status;
+        status = drives == 0 ? T("No USB drive") : drives == 1 ? T("1 USB drive") : TF("%d USB drives", drives);
+        if (svc::local_library().scanning()) status += std::string("  \xC2\xB7  ") + T("Looking for documents\xE2\x80\xA6");
+        if (!query_.empty()) status = "\xE2\x80\x9C" + query_ + "\xE2\x80\x9D  \xC2\xB7  " + TF("%d found", count()) + "  \xC2\xB7  " + status;
+        int names = 0;
+        for (int i = 0; i < (int)Filter::Count; ++i) names += gfx::text_width(Face::SansSemiBold, 24, T(kFilterNames[i]));
+        // (Measured without the scan and search text, so that the filters stay put.)
+        const int room = kWidth - kMarginX - x - names - gfx::text_width(Face::Sans, 22, T("No USB drive"));
+        const bool tight = room < 50 + (int)Filter::Count * (44 + 12) + 40;
+        const int pad = tight ? 14 : 22, gap = tight ? 6 : 12;
+        x += tight ? 30 : 50;
+        for (int i = 0; i < (int)Filter::Count; ++i) {
+            const char* name = T(kFilterNames[i]);
+            const int w = gfx::text_width(Face::SansSemiBold, 24, name) + pad * 2;
+            const bool on = (int)filter_ == i;
+            c.fill_rounded({x, kContentTop + 6, w, 48}, 24, on ? t.accent : t.surface);
+            gfx::draw_text(c, Face::SansSemiBold, 24, x + pad, kContentTop + 15, name, on ? t.accent_text : t.muted);
+            x += w + gap;
+        }
+        status = gfx::ellipsize(Face::Sans, 22, status, std::max(0, kWidth - kMarginX - x - 24));
         const int sw = gfx::text_width(Face::Sans, 22, status);
         gfx::draw_text(c, Face::Sans, 22, kWidth - kMarginX - sw, kContentTop + 18, status, t.muted);
         if (svc::local_library().scanning()) draw_spinner(c, kWidth - kMarginX - sw - 26, kContentTop + 32, 10);
@@ -148,8 +157,9 @@ public:
             } else if (svc::local_library().scanning() && total_ == 0 && !audio()) {
                 draw_loading(c, area, "Looking for documents\xE2\x80\xA6");
             } else if (!query_.empty()) {
-                draw_message(c, area, "Nothing matches", "No document's title, author or file name contains \xE2\x80\x9C" + query_ +
-                                                             "\xE2\x80\x9D. Press Circle to clear the search.");
+                draw_message(c, area, "Nothing matches", 
+                             TF("No document's title, author or file name contains \xE2\x80\x9C%s\xE2\x80\x9D. Press Circle "
+                                "to clear the search.", query_.c_str()));
             } else if (total_ == 0 && !audio()) {
                 draw_message(c, area, "No documents yet",
                              "Plug in a USB drive (FAT32 or exFAT) with EPUB, PDF, MOBI, AZW3, FB2, DOCX, ODT, RTF, CBZ, CBR, CB7 "
@@ -177,7 +187,7 @@ public:
             draw_cover(c, cover, k.image, k.title, k.author);
             if (!k.available) {
                 c.fill_rounded(cover, 10, gfx::with_alpha(gfx::rgb(0x0B0E14), 150));
-                const char* label = "Not connected";
+                const char* label = T("Not connected");
                 const int lw = gfx::text_width(Face::SansSemiBold, 20, label) + 24;
                 c.fill_rounded({cover.x + (cover.w - lw) / 2, cover.y + cover.h / 2 - 20, lw, 40}, 20, t.surface_hi);
                 gfx::draw_text(c, Face::SansSemiBold, 20, cover.x + (cover.w - lw) / 2 + 12, cover.y + cover.h / 2 - 13, label, t.muted);
@@ -202,7 +212,7 @@ public:
         // Where the focused document is.
         const Card k = card(nav_.index);
         const std::string where = k.where + "   \xC2\xB7   " + lib::format_bytes(k.size) + "   \xC2\xB7   " +
-                                  std::to_string(nav_.index + 1) + " of " + std::to_string(count());
+                                  TF("%d of %d", nav_.index + 1, count());
         gfx::draw_text(c, Face::Sans, 22, kMarginX, kFooterTop + 26, gfx::ellipsize(Face::Sans, 22, where, 1000), t.faint);
     }
 
@@ -247,8 +257,8 @@ private:
             k.image = !a.cover.empty() ? a.cover : doc::find_cover_key(a.book.title, a.book.author);
             k.title = a.book.title;
             k.author = a.book.author;
-            k.badge = "Audio";
-            k.place = k.where = a.on_usb ? "USB" : "Internal";
+            k.badge = T("Audio");
+            k.place = k.where = T(a.on_usb ? "USB" : "Internal");
             k.progress = p.finished ? 1.f : p.duration > 0 ? (float)(p.time / p.duration) : 0.f;
             k.size = a.bytes;
             return k;
@@ -262,8 +272,8 @@ private:
         k.title = display_title(d, item);
         k.author = item && !item->author.empty() ? item->author : d.author;
         k.badge = d.format;
-        k.place = d.place();
-        k.where = d.place() + (d.folder.empty() ? "" : "  \xE2\x80\xBA  " + d.folder);
+        k.place = T(d.place());
+        k.where = k.place + (d.folder.empty() ? "" : "  \xE2\x80\xBA  " + d.folder);
         k.progress = item ? item->progress : 0.f;
         k.size = d.size;
         k.available = d.available;
@@ -366,8 +376,8 @@ private:
                                      "Disconnected drives are left alone, and no files are deleted.",
                                      "Clean", [this] {
                                          const int n = svc::local_library().clean_missing();
-                                         app().toast(n == 0 ? "No missing books found"
-                                                            : std::to_string(n) + (n == 1 ? " book removed" : " books removed"));
+                                         app().toast(n == 0 ? std::string(T("No missing books found"))
+                                                            : n == 1 ? std::string(T("1 book removed")) : TF("%d books removed", n));
                                          rebuild();
                                      });
                          },
@@ -402,7 +412,7 @@ private:
         const std::string author = it && !it->author.empty() ? it->author : d.author;
         row("Format", d.format.empty() ? "\xE2\x80\x94" : d.format);
         if (!author.empty()) row("Author", author);
-        row("Location", d.place() + (d.folder.empty() ? "" : " \xE2\x80\xBA " + d.folder));
+        row("Location", T(d.place()) + (d.folder.empty() ? "" : " \xE2\x80\xBA " + d.folder));
         row("Size", lib::format_bytes(d.size));
         row("Status", d.available ? "On a connected drive" : "Drive not connected");
         if (it && it->opened) {
@@ -459,7 +469,7 @@ private:
         if (d.available && !svc::calibre::server().empty()) {
             const std::string path = doc.path, title = doc.title;
             items.push_back({"Upload to Calibre-Web", nullptr, [path, title] {
-                                 app().toast("Uploading " + title + " to Calibre-Web…");
+                                 app().toast(TF("Uploading %s to Calibre-Web\xE2\x80\xA6", title.c_str()));
                                  lib::async<std::pair<bool, std::string>>(
                                      nullptr,
                                      [path]() {
@@ -475,9 +485,9 @@ private:
         // it is the way to clear a stale entry for a file that is already gone.
         {
             MenuItem rem{"Remove from Library", nullptr, [this, doc] {
-                             confirm("Remove \xE2\x80\x9C" + doc.title + "\xE2\x80\x9D from your Library?",
-                                     "This takes it off the shelf only. The file is not deleted from " + doc.place() +
-                                     ", and its reading history is kept in case the file is found again.",
+                             confirm(TF("Remove \xE2\x80\x9C%s\xE2\x80\x9D from your Library?", doc.title.c_str()),
+                                     TF("This takes it off the shelf only. The file is not deleted from %s, and its reading "
+                                        "history is kept in case the file is found again.", T(doc.place()).c_str()),
                                      "Remove", [this, doc] {
                                          svc::local_library().remove_entry(doc.fingerprint);
                                          app().toast("Removed from Library");
@@ -500,17 +510,17 @@ private:
                                            [this, doc] { delete_file(doc, true); }, nullptr};
                              both.destructive = true;
                              choices.push_back(both);
-                             open_menu("Delete \xE2\x80\x9C" + doc.title + "\xE2\x80\x9D?", std::move(choices),
-                                       "The file is removed from " + doc.place() +
-                                       ". It stays on your Calibre-Web server. Press O to cancel.");
+                             open_menu(TF("Delete \xE2\x80\x9C%s\xE2\x80\x9D?", doc.title.c_str()), std::move(choices),
+                                       TF("The file is removed from %s. It stays on your Calibre-Web server. Press O to "
+                                          "cancel.", T(doc.place()).c_str()));
                          },
                          nullptr};
             del.destructive = true;
             items.push_back(del);
         }
-        std::string where = d.place() + (d.folder.empty() ? "" : " \xE2\x80\xBA " + d.folder) + "  \xC2\xB7  " +
+        std::string where = T(d.place()) + (d.folder.empty() ? "" : " \xE2\x80\xBA " + d.folder) + "  \xC2\xB7  " +
                             lib::format_bytes(d.size);
-        if (!d.available) where += "  \xC2\xB7  not connected";
+        if (!d.available) where += std::string("  \xC2\xB7  ") + T("not connected");
         open_menu(d.title, std::move(items), where);
     }
 

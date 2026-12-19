@@ -19,6 +19,7 @@
 #include "services/opds.h"
 #include "services/settings.h"
 #include "ui/app.h"
+#include "ui/i18n.h"
 #include "ui/openers.h"
 #include "ui/overlays.h"
 #include "ui/troubleshoot.h"
@@ -130,9 +131,11 @@ public:
                 const bool on = focused_view && i == grid_.index;
                 draw_cover(c, cover, e.thumbnail, e.title, e.author);
                 if (is_downloaded(e)) {
-                    c.fill_circle(cover.right() - 22, cover.y + 22, 14, t.success);
-                    c.line(cover.right() - 29, cover.y + 22, cover.right() - 23, cover.y + 28, 3, gfx::rgb(0xFFFFFF));
-                    c.line(cover.right() - 23, cover.y + 28, cover.right() - 14, cover.y + 16, 3, gfx::rgb(0xFFFFFF));
+                    const gfx::MirrorScope upright(c, false);
+                    const int cx = upright.x(cover.right() - 22, 0);
+                    c.fill_circle(cx, cover.y + 22, 14, t.success);
+                    c.line(cx - 7, cover.y + 22, cx - 1, cover.y + 28, 3, gfx::rgb(0xFFFFFF));
+                    c.line(cx - 1, cover.y + 28, cx + 8, cover.y + 16, 3, gfx::rgb(0xFFFFFF));
                 }
                 if (on) draw_focus(c, cover, 10);
                 gfx::draw_text(c, on ? Face::SansSemiBold : Face::Sans, 22, cover.x, cover.bottom() + 12,
@@ -363,14 +366,14 @@ public:
             return;
         }
         if (sections_.empty()) {
-            if (root_loading_) draw_loading(c, area, "Connecting to " + catalog_name());
+            if (root_loading_) draw_loading(c, area, TF("Connecting to %s", catalog_name().c_str()));
             else {
                 const Diagnosis d = diagnose(Service::Calibre, root_status_, root_error_);
                 // The diagnosis speaks of Calibre-Web; another catalogue is named as it is.
                 const auto all = svc::calibre::catalogs();
                 const bool calibre = !all.empty() && all[svc::calibre::current_catalog()].calibre;
-                draw_message(c, area, d.title.empty() || !calibre ? "Could not reach " + catalog_name() : d.title,
-                             root_error_ + " Press Square for troubleshooting steps, or X to try again.", true);
+                draw_message(c, area, d.title.empty() || !calibre ? TF("Could not reach %s", catalog_name().c_str()) : d.title,
+                             TM(root_error_) + " " + T("Press Square for troubleshooting steps, or X to try again."), true);
             }
             return;
         }
@@ -463,7 +466,7 @@ private:
                 // A catalogue whose first page is a list of books: one section.
                 if (sections_.empty() && !r.feed.entries.empty()) {
                     svc::OpdsEntry all;
-                    all.title = r.feed.title.empty() ? "All books" : r.feed.title;
+                    all.title = r.feed.title.empty() ? std::string(T("All books")) : r.feed.title;
                     all.link = r.root;
                     all.navigation = true;
                     sections_.push_back(all);
@@ -601,14 +604,16 @@ public:
             const Rect r{x, by, bw, 70};
             const bool on = i == action_ && !downloading_;
             c.fill_rounded(r, 14, on ? t.accent : t.surface);
-            gfx::draw_text(c, Face::SansSemiBold, 26, r.x + 26, r.y + 18, actions_[i].label, on ? t.accent_text : t.text);
+            gfx::draw_text(c, Face::SansSemiBold, 26, r.x + 26, r.y + 18, gfx::ellipsize(Face::SansSemiBold, 26, T(actions_[i].label), bw - 52),
+                           on ? t.accent_text : t.text);
             by += 82;
         }
         if (downloading_) {
             const Rect bar{x, by + 10, bw, 12};
             draw_progress(c, bar, total_ ? (float)done_ / total_ : 0.f);
             gfx::draw_text(c, Face::Sans, 22, x, by + 34,
-                           "Downloading " + lib::format_bytes(done_) + (total_ ? " of " + lib::format_bytes(total_) : ""), t.muted);
+                           total_ ? TF("Downloading %s of %s", lib::format_bytes(done_).c_str(), lib::format_bytes(total_).c_str())
+                                  : TF("Downloading %s", lib::format_bytes(done_).c_str()), t.muted);
         }
         if (!e_.summary.empty()) {
             const int sx = x + bw + 50, sw = x + w - sx;
@@ -644,7 +649,7 @@ private:
             std::string up = f.format;
             for (char& ch : up) ch = (char)toupper((unsigned char)ch);
             const svc::OpdsAcquisition copy = f;
-            actions_.push_back({"Download " + up, [this, copy] { download(copy, false); }});
+            actions_.push_back({TF("Download %s", up.c_str()), [this, copy] { download(copy, false); }});
         }
         if (local) {
             actions_.push_back({"Delete download", [this, path] {

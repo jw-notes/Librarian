@@ -9,6 +9,7 @@
 #include <algorithm>
 
 #include "core/text.h"
+#include "gfx/bidi.h"
 #include "gfx/font.h"
 #include "ui/app.h"
 
@@ -29,17 +30,20 @@ void dim(gfx::Canvas& c, int alpha = 170) { c.fill({0, 0, c.width(), c.height()}
 // ---- keyboard -----------------------------------------------------------------
 // Controller buttons for the keyboard:
 // D-pad moves (wrapping), X presses the key, Square deletes, Triangle is Caps
-// (it stays on until pressed again), R2 switches letters / symbols, L1 / R1
-// move the text cursor, OPTIONS is Done and Circle cancels.
+// (it stays on until pressed again), R2 switches letters / symbols (and Arabic
+// letters, first, when the interface is in Arabic), L1 / R1 move the text
+// cursor, OPTIONS is Done and Circle cancels.
 
 class KeyboardScreen : public Screen {
 public:
     KeyboardScreen(std::string title, std::string text, KeyboardKind kind, std::function<void(const std::string&)> done)
         : title_(std::move(title)), text_(std::move(text)), kind_(kind), done_(std::move(done)) {
         cursor_ = text_.size();
+        if (has_arabic()) layer_ = Layer::Arabic;
     }
 
     bool overlay() const override { return true; }
+    bool mirrored() const override { return false; }  // the keys stay where they are
 
     std::vector<Hint> hints() const override {
         return {{kCircle, "Cancel"}, {kOptions, "Done"}, {kR2, "Letters / symbols"}, {kL1, "Cursor"},
@@ -75,18 +79,19 @@ public:
             if (in.repeat(kLeft)) action_ = (action_ + 4) % 5;
             if (in.repeat(kRight)) action_ = (action_ + 1) % 5;
         }
-        if (in.repeat(kL1) && cursor_ > 0) {
+        const bool rtl = field_rtl();
+        if (in.repeat(rtl ? kR1 : kL1) && cursor_ > 0) {
             do --cursor_;
             while (cursor_ > 0 && ((unsigned char)text_[cursor_] & 0xC0) == 0x80);
         }
-        if (in.repeat(kR1) && cursor_ < text_.size()) {
+        if (in.repeat(rtl ? kL1 : kR1) && cursor_ < text_.size()) {
             size_t i = cursor_;
             lib::utf8_next(text_, i);
             cursor_ = i;
         }
         if (in.repeat(kSquare)) backspace();
         if (in.press(kTriangle)) toggle_caps();
-        if (in.press(kR2)) symbols_ = !symbols_;
+        if (in.press(kR2)) next_layer();
         if (in.press(kCross)) {
             if (row_ < (int)rows.size()) {
                 std::string key = rows[row_][col_];
@@ -96,7 +101,7 @@ public:
             } else {
                 switch (action_) {
                     case 0: shift_ = !shift_; caps_ = false; break;
-                    case 1: symbols_ = !symbols_; break;
+                    case 1: next_layer(); break;
                     case 2: insert(" "); break;
                     case 3: backspace(); break;
                     case 4: finish(); break;
@@ -113,7 +118,10 @@ public:
         const int h = 200 + rows_h + 30;
         const int w = 1240, x = (c.width() - w) / 2, y = std::max(140, (c.height() - h) / 2 - 20);
         c.fill_rounded({x, y, w, h}, 22, t.surface);
+        c.set_mirrored(interface_rtl());
         gfx::draw_text(c, Face::SansSemiBold, kHeadPx, x + 48, y + 30, T(title_), t.text);
+        // Right-to-left text starts at the right of the field.
+        c.set_mirrored(field_rtl());
         // The field.
         const Rect field{x + 48, y + 92, w - 96, 72};
         c.fill_rounded(field, 12, t.bg);
@@ -135,6 +143,7 @@ public:
         gfx::draw_text(c, Face::Sans, px, field.x + 20 - shift_x, field.y + 14, shown, t.text);
         c.fill({field.x + 20 - shift_x + before, field.y + 14, 3, 44}, t.accent);
         c.pop_clip();
+        c.set_mirrored(false);
 
         const auto& rows = layout();
         const int key = 100, gap = 12;
@@ -158,14 +167,15 @@ public:
             ky += 72 + gap;
         }
         // Actions row.
-        static const char* kActions[] = {"Shift", "Symbols", "Space", "Delete", "Done"};
+        const char* symbols = !has_arabic() ? T("Symbols") : layer_ == Layer::Arabic ? "ABC" : layer_ == Layer::Letters ? "!?#" : "أبج";
+        const char* kActions[] = {T("Shift"), symbols, T("Space"), T("Delete"), T("Done")};
         static const int kWidths[] = {170, 190, 380, 170, 190};
         int total = 0;
         for (int wv : kWidths) total += wv + gap;
         int ax = x + (w - total + gap) / 2;
         for (int i = 0; i < 5; ++i) {
             const bool on = row_ == (int)rows.size() && action_ == i;
-            const bool lit = (i == 0 && shift_) || (i == 1 && symbols_);
+            const bool lit = (i == 0 && shift_) || (i == 1 && layer_ == Layer::Symbols);
             const Rect k{ax, ky, kWidths[i], 72};
             c.fill_rounded(k, 10, on ? t.accent : lit ? gfx::mix(t.surface_hi, t.accent, 90) : t.surface_hi);
             const int lw = gfx::text_width(Face::SansSemiBold, 26, kActions[i]);
@@ -176,6 +186,21 @@ public:
     }
 
 private:
+    enum class Layer { Letters, Symbols, Arabic };
+
+    bool has_arabic() const { return interface_rtl() && kind_ == KeyboardKind::Text; }
+    bool field_rtl() const {
+        if (kind_ != KeyboardKind::Text) return false;
+        const int d = gfx::first_direction(text_);
+        return d ? d > 0 : layer_ == Layer::Arabic;
+    }
+    void next_layer() {
+        layer_ = layer_ == Layer::Arabic ? Layer::Letters : layer_ == Layer::Letters ? Layer::Symbols
+                 : has_arabic() ? Layer::Arabic : Layer::Letters;
+        row_ = std::min(row_, (int)layout().size());
+        if (row_ < (int)layout().size()) col_ = std::min(col_, (int)layout()[row_].size() - 1);
+    }
+
     static size_t count_cp(const std::string& s) {
         size_t n = 0;
         for (size_t i = 0; i < s.size();) {
@@ -202,7 +227,15 @@ private:
             {"/", ":", ";", "_", "=", "+", "?", "~", "\\", "|"},
             {"[", "]", "{", "}", "<", ">", "\"", "`", "\xE2\x82\xAC", "\xC2\xA3"},
             {"\xC3\xA9", "\xC3\xA8", "\xC3\xA0", "\xC3\xBC", "\xC3\xB6", "\xC3\xA4", "\xC3\xB1", "\xC3\xA7", "\xC3\x9F", "\xC3\xB8"}};
-        if (symbols_) return symbols;
+        // The usual Arabic keyboard, its 11 and 12 key rows folded into tens.
+        static const std::vector<std::vector<std::string>> arabic = {
+            {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
+            {"ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح"},
+            {"ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك"},
+            {"ئ", "ء", "ؤ", "ر", "ى", "ة", "و", "ز", "ظ", "ط"},
+            {"ج", "د", "ذ", "أ", "إ", "آ", "،", "؟", ".", "-"}};
+        if (layer_ == Layer::Arabic) return arabic;
+        if (layer_ == Layer::Symbols) return symbols;
         return kind_ == KeyboardKind::Url ? url : text;
     }
 
@@ -237,7 +270,8 @@ private:
     std::function<void(const std::string&)> done_;
     size_t cursor_ = 0;
     int row_ = 1, col_ = 0, action_ = 4;
-    bool shift_ = false, caps_ = false, symbols_ = false;
+    bool shift_ = false, caps_ = false;
+    Layer layer_ = Layer::Letters;
 };
 
 // ---- side menu ------------------------------------------------------------------

@@ -17,6 +17,7 @@
 #include "services/local_library.h"
 #include "ui/app.h"
 #include "ui/book_sources.h"
+#include "ui/i18n.h"
 #include "ui/reader.h"
 
 namespace ui {
@@ -31,7 +32,7 @@ bool is_supported_file(const std::string& path) {
 void open_file(const std::string& path, const std::string& title, const std::string& author, const std::string& cover,
                const std::string& source, const std::string& remote_id) {
     if (!lib::file_exists(path)) {
-        app().toast("The file is missing: " + lib::file_name(path));
+        app().toast(TF("The file is missing: %s", lib::file_name(path).c_str()));
         return;
     }
     if (svc::format_of(path) == "zim") {

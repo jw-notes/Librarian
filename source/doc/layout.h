@@ -50,6 +50,7 @@ struct Frag {
 
 struct Layout {
     std::vector<Frag> frags;
+    bool rtl = false;            // a right-to-left document (Arabic): pages turn the other way
     std::vector<int> breaks;     // y positions where a page may start, ascending
     std::vector<int> block_top;  // per document block
     int height = 0;

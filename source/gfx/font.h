@@ -6,6 +6,9 @@
 #pragma once
 // Text rendering with stb_truetype. Glyph bitmaps, advances and kerning are
 // cached; the caches are shared by the UI thread and layout workers.
+// Strings are in reading order: right-to-left text (Arabic) is ordered and
+// joined here (gfx/bidi.h). On a mirrored canvas `x` counts from the right edge,
+// so text starts there.
 #include <string>
 #include <string_view>
 #include <vector>

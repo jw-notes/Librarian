@@ -322,7 +322,8 @@ std::string data_root() { return g_data_root.empty() ? "/data/Librarian" : g_dat
 std::string system_language() {
     // ORBIS_SYSTEM_SERVICE_PARAM_ID_LANG (1): 0 Japanese, 1 English (US),
     // 2 French, 3 Spanish, 4 German, 7 Portuguese, 17 Brazilian Portuguese,
-    // 18 English (UK), 20 Latin American Spanish, 22 Canadian French.
+    // 18 English (UK), 20 Latin American Spanish, 21 Arabic, 22 Canadian
+    // French.
     int32_t v = 1;
     if (sceSystemServiceParamGetInt(1, &v) < 0) v = 1;
     switch (v) {
@@ -331,6 +332,7 @@ std::string system_language() {
         case 3: case 20: return "es";
         case 4: return "de";
         case 7: case 17: return "pt-BR";
+        case 21: return "ar";
         default: return "en";
     }
 }

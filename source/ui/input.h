@@ -23,6 +23,8 @@ struct Input {
     bool press(uint32_t b) const { return pressed & b; }
     bool repeat(uint32_t b) const { return repeated & b; }
     bool down(uint32_t b) const { return held & b; }
+    // Left and Right swapped, for a screen drawn mirrored.
+    Input mirrored() const;
 };
 
 int stick_axis(int value, int deadzone = 18);

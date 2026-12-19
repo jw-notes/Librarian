@@ -7,7 +7,7 @@
 
   <p>
     <img alt="Platform" src="https://img.shields.io/badge/PS4-GoldHEN-003791">
-    <img alt="Version" src="https://img.shields.io/badge/version-01.00-2e7d32">
+    <img alt="Version" src="https://img.shields.io/badge/version-01.01-2e7d32">
     <img alt="Kiwix" src="https://img.shields.io/badge/Kiwix-ZIM-4c9a2a">
     <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/badge/licence-GPLv3-blue"></a>
   </p>
@@ -48,7 +48,7 @@ or the console, with no network.
 | 🌐 **Free catalogues** | Project Gutenberg and any OPDS catalogue, or your own Calibre-Web (browse, search, download, upload) |
 | 🎧 **Audiobooks** | Your Audiobookshelf server, free LibriVox books, your own folders on a USB drive (MP3, M4B, FLAC, Opus, Ogg Vorbis), and talking books (read-along EPUB, DAISY) listed alongside: chapters, 0.5–3× speed that keeps voices natural, bookmarks, a sleep timer, downloads for offline listening |
 | 🔌 **USB drives** | Plug in a drive and its books, docs, audiobooks and ZIM collections appear with titles and covers, sorted onto shelves (a book without a cover gets the picture beside it, or one from Open Library); progress follows a book from slot to slot |
-| 🌍 **Your language** | English, 日本語, Português (Brasil), Deutsch, Français and Español; follows the PS4's language, or pick one in Settings → Appearance |
+| 🌍 **Your language** | English, 日本語, Português (Brasil), Deutsch, Français, Español and العربية (right to left); follows the PS4's language, or pick one in Settings → Appearance |
 | 📺 **Every resolution** | Drawn natively at 720p, 1080p or 2160p (4K on a PS4 Pro): sharp text and pages at any size; follows the PS4, or pick one in Settings → Appearance |
 | 🔐 **Private** | Passwords and keys are kept encrypted on the console |
 | ⬆️ **Updates built in** | Settings → System → Software update downloads new releases, ready for the Package Installer |
@@ -189,7 +189,8 @@ The [manual](docs/MANUAL.md) explains every setting and button.
   sandbox, turn on GoldHEN's FTP server; Settings → System → *USB drives*
   shows how drives are reached.
 - **Japanese shows as boxes:** the package's `NotoSansJP-Regular.otf` is missing
-  from `/app0/assets/fonts`.
+  from `/app0/assets/fonts`. The same goes for Arabic and the `NotoSansArabic` and
+  `NotoNaskhArabic` files.
 
 </details>
 

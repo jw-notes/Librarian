@@ -17,6 +17,7 @@
 #include "services/zim_downloads.h"
 #include "services/zim_shelf.h"
 #include "ui/app.h"
+#include "ui/i18n.h"
 #include "ui/kiwix_screens.h"
 #include "ui/overlays.h"
 #include "ui/troubleshoot.h"
@@ -42,7 +43,7 @@ Browse& browse() {
 }
 
 std::string category_label(const std::string& code) {
-    if (code.empty()) return "All categories";
+    if (code.empty()) return T("All categories");
     std::string s = code;
     for (char& ch : s)
         if (ch == '_') ch = ' ';
@@ -51,7 +52,7 @@ std::string category_label(const std::string& code) {
 }
 
 std::string language_label(const std::string& code) {
-    if (code.empty()) return "All languages";
+    if (code.empty()) return T("All languages");
     for (const auto& f : browse().languages)
         if (f.code == code) return f.title;
     return kiwix_language_name(code);
@@ -59,8 +60,7 @@ std::string language_label(const std::string& code) {
 
 std::string percent(uint64_t done, uint64_t total) {
     if (!total) return lib::format_bytes(done);
-    return lib::format_bytes(done) + " of " + lib::format_bytes(total) + " (" +
-           std::to_string((int)(done * 100 / std::max<uint64_t>(total, 1))) + "%)";
+    return TF("%s of %s (%d%%)", lib::format_bytes(done).c_str(), lib::format_bytes(total).c_str(), (int)(done * 100 / total));
 }
 
 void open_downloads();
@@ -105,7 +105,7 @@ public:
         y += gfx::draw_wrapped(c, Face::Sans, 24, info.x + 40, y, info.w - 80, book_.summary, t.muted, 3, 33) + 20;
         auto fact = [&](const std::string& k, const std::string& v) {
             if (v.empty()) return;
-            gfx::draw_text(c, Face::Sans, 22, info.x + 40, y, k, t.faint);
+            gfx::draw_text(c, Face::Sans, 22, info.x + 40, y, T(k), t.faint);
             gfx::draw_text(c, Face::SansSemiBold, 22, info.x + 200, y, gfx::ellipsize(Face::SansSemiBold, 22, v, info.w - 240), t.text);
             y += 36;
         };
@@ -118,8 +118,8 @@ public:
         fact("File", book_.file_name());
         y += 14;
         gfx::draw_wrapped(c, Face::Sans, 21, info.x + 40, y, info.w - 80,
-                          "A downloaded collection appears in the Knowledge section and is read without a server "
-                          "(title search; no full-text search). It can also be copied into your server's folder.",
+                          T("A downloaded collection appears in the Knowledge section and is read without a server "
+                            "(title search; no full-text search). It can also be copied into your server's folder."),
                           t.faint, 4, 30);
 
         const int lx = info.right() + 40, lw = kWidth - kMarginX - lx;
@@ -135,17 +135,17 @@ public:
             draw_panel(c, r, on);
             if (on) draw_focus(c, r, 14);
             gfx::draw_text(c, Face::SansSemiBold, 28, r.x + 28, r.y + 14,
-                           gfx::ellipsize(Face::SansSemiBold, 28, row.title, r.w - 56), row.action ? t.text : t.muted);
+                           gfx::ellipsize(Face::SansSemiBold, 28, T(row.title), r.w - 56), row.action ? t.text : t.muted);
             std::string detail = row.detail;
             float progress = -1;
             if (row.job) {
                 for (const auto& j : svc::zim_downloads().jobs())
                     if (j.id == row.job && (j.state == svc::ZimJob::State::Running || j.state == svc::ZimJob::State::Queued)) {
-                        detail = (j.state == svc::ZimJob::State::Queued ? "Waiting: " : "Downloading: ") + percent(j.done, j.total);
+                        detail = TF(j.state == svc::ZimJob::State::Queued ? "Waiting: %s" : "Downloading: %s", percent(j.done, j.total).c_str());
                         progress = j.total ? (float)j.done / (float)j.total : 0.f;
                     }
             }
-            gfx::draw_wrapped(c, Face::Sans, 21, r.x + 28, r.y + 54, r.w - 56, detail, t.muted, 2, 29);
+            gfx::draw_wrapped(c, Face::Sans, 21, r.x + 28, r.y + 54, r.w - 56, T(detail), t.muted, 2, 29);
             if (progress >= 0) draw_progress(c, {r.x + 28, r.bottom() - 18, r.w - 56, 6}, progress);
             ly += kRowH;
         }
@@ -201,8 +201,8 @@ private:
         const svc::ZimBook b = book_;
         if (svc::kiwix_helper::configured()) {
             rows_.push_back({"Send to my Kiwix Server",
-                             "The download helper beside your server fetches it into the server's folder"
-                             " (" + lib::format_bytes(b.size) + "); the PS4 can be turned off meanwhile.",
+                             TF("The download helper beside your server fetches it into the server's folder (%s); the "
+                                "PS4 can be turned off meanwhile.", lib::format_bytes(b.size).c_str()),
                              [this] { send_to_server(); }});
         } else {
             rows_.push_back({"Send to my Kiwix Server",
@@ -210,9 +210,8 @@ private:
                              nullptr});
         }
         auto add = [&](bool to_usb, const svc::ZimOnDisk& d) {
-            const char* where = to_usb ? "the USB drive" : "this PS4";
             Row row;
-            row.title = std::string("Download to ") + where;
+            row.title = to_usb ? "Download to the USB drive" : "Download to this PS4";
             if (to_usb && !has_usb) {
                 row.detail = "No USB drive is connected.";
                 rows_.push_back(row);
@@ -220,7 +219,7 @@ private:
             }
             row.job = job_for(d.path);
             if (d.complete) {
-                row.title = std::string("Read it (downloaded to ") + where + ")";
+                row.title = to_usb ? "Read it (downloaded to the USB drive)" : "Read it (downloaded to this PS4)";
                 row.detail = d.path;
                 const std::string path = d.path;
                 row.action = [path] {
@@ -236,13 +235,13 @@ private:
                 return;
             }
             if (d.partial && !row.job) {
-                row.title = std::string("Continue the download to ") + where;
-                row.detail = percent(d.partial, b.size) + " done. ";
+                row.title = to_usb ? "Continue the download to the USB drive" : "Continue the download to this PS4";
+                row.detail = TF("%s done.", percent(d.partial, b.size).c_str()) + " ";
             }
-            row.detail += "Saved in " + lib::parent_dir(d.path) + ".";
+            row.detail += TF("Saved in %s.", lib::parent_dir(d.path).c_str());
             if (to_usb && b.size > svc::kFat32Limit)
-                row.detail += " Over 4 GB: the drive must be exFAT (FAT32 holds files up to 4 GB).";
-            if (!to_usb) row.detail += " The PS4's free space is not known: check it first.";
+                row.detail += std::string(" ") + T("Over 4 GB: the drive must be exFAT (FAT32 holds files up to 4 GB).");
+            if (!to_usb) row.detail += std::string(" ") + T("The PS4's free space is not known: check it first.");
             if (!row.job) row.action = [this, to_usb] { download(to_usb); };
             rows_.push_back(row);
         };
@@ -264,7 +263,7 @@ private:
             refresh();
         };
         if (b.size >= 1024ull * 1024 * 1024) {
-            confirm("Download " + lib::format_bytes(b.size) + "?",
+            confirm(TF("Download %s?", lib::format_bytes(b.size).c_str()),
                     "Large collections take a long time. Librarian keeps downloading while it is open; if it stops, "
                     "starting the download again continues where it was.",
                     "Download", go);
@@ -347,12 +346,12 @@ public:
     void draw(gfx::Canvas& c) override {
         const Theme& t = theme();
         const Rect area{kMarginX, kContentTop + 90, kContentW, kFooterTop - kContentTop - 90};
-        const char* title = "Kiwix online library";
+        const char* title = T("Kiwix online library");
         gfx::draw_text(c, Face::SansBold, kTitlePx, kMarginX, kContentTop, title, t.text);
         const auto& q = browse().query;
         std::string line = language_label(q.language) + "  \xC2\xB7  " + category_label(q.category);
         if (!q.text.empty()) line += "  \xC2\xB7  \xE2\x80\x9C" + q.text + "\xE2\x80\x9D";
-        if (!books_.empty()) line += "  \xC2\xB7  " + std::to_string(total_) + " collections";
+        if (!books_.empty()) line += "  \xC2\xB7  " + (total_ == 1 ? std::string(T("1 collection")) : TF("%d collections", total_));
         const int tx = kMarginX + gfx::text_width(Face::SansBold, kTitlePx, title) + 28;
         gfx::draw_text(c, Face::Sans, kSmallPx, tx, kContentTop + 18,
                        gfx::ellipsize(Face::Sans, kSmallPx, line, kWidth - kMarginX - tx), t.muted);
@@ -360,8 +359,8 @@ public:
             if (loading_) draw_loading(c, area, "Loading the Kiwix online library");
             else if (!error_.empty())
                 draw_message(c, area, "Could not reach the Kiwix online library",
-                             error_ + " It is at library.kiwix.org (HTTPS); check the PS4's internet connection. "
-                                      "Press X to try again.",
+                             TM(error_) + " " + T("It is at library.kiwix.org (HTTPS); check the PS4's internet connection. "
+                                                  "Press X to try again."),
                              true);
             else
                 draw_message(c, area, "Nothing found",
@@ -545,7 +544,7 @@ public:
 
     void draw(gfx::Canvas& c) override {
         const Theme& t = theme();
-        gfx::draw_text(c, Face::SansBold, kTitlePx, kMarginX, kContentTop, "Collection downloads", t.text);
+        gfx::draw_text(c, Face::SansBold, kTitlePx, kMarginX, kContentTop, T("Collection downloads"), t.text);
         const auto rows = build();
         nav_.clamp((int)rows.size(), kVisible);
         int y = kContentTop + 84;
@@ -557,7 +556,7 @@ public:
         for (int i = nav_.top; i < std::min((int)rows.size(), nav_.top + kVisible); ++i) {
             const Line& row = rows[i];
             if (row.header) {
-                gfx::draw_text(c, Face::SansSemiBold, 24, kMarginX + 8, y + 30, row.title, t.muted);
+                gfx::draw_text(c, Face::SansSemiBold, 24, kMarginX + 8, y + 30, T(row.title), t.muted);
                 y += 76;
                 continue;
             }
@@ -566,7 +565,7 @@ public:
             draw_panel(c, r, on);
             if (on) draw_focus(c, r, 14);
             gfx::draw_text(c, Face::SansSemiBold, 28, r.x + 28, r.y + 14, gfx::ellipsize(Face::SansSemiBold, 28, row.title, r.w - 56), t.text);
-            gfx::draw_text(c, Face::Sans, 21, r.x + 28, r.y + 54, gfx::ellipsize(Face::Sans, 21, row.detail, r.w - 56),
+            gfx::draw_text(c, Face::Sans, 21, r.x + 28, r.y + 54, gfx::ellipsize(Face::Sans, 21, T(row.detail), r.w - 56),
                            row.failed ? t.error : t.muted);
             if (row.progress >= 0) draw_progress(c, {r.x + 28, r.bottom() - 20, r.w - 56, 6}, row.progress);
             y += kRowH;
@@ -593,15 +592,15 @@ private:
             l.title = j.title.empty() ? lib::file_name(j.path) : j.title;
             using S = svc::ZimJob::State;
             switch (j.state) {
-                case S::Queued: l.detail = "Waiting  \xC2\xB7  " + lib::parent_dir(j.path); break;
+                case S::Queued: l.detail = std::string(T("Waiting")) + "  \xC2\xB7  " + lib::parent_dir(j.path); break;
                 case S::Running:
                     l.detail = percent(j.done, j.total) + "  \xC2\xB7  " + lib::parent_dir(j.path);
                     l.progress = j.total ? (float)j.done / (float)j.total : 0.f;
                     break;
-                case S::Done: l.detail = "Downloaded: " + j.path; break;
+                case S::Done: l.detail = TF("Downloaded: %s", j.path.c_str()); break;
                 case S::Cancelled: l.detail = "Cancelled"; break;
                 case S::Failed:
-                    l.detail = j.error + " (" + percent(j.done, j.total) + "; select to continue)";
+                    l.detail = TM(j.error) + " " + TF("(%s; select to continue)", percent(j.done, j.total).c_str());
                     l.failed = true;
                     break;
             }
@@ -624,8 +623,8 @@ private:
         }
         if (svc::kiwix_helper::configured()) {
             out.push_back({"On your Kiwix Server", "", nullptr, -1, true});
-            if (!helper_error_.empty()) out.push_back({"The download helper did not answer", helper_error_, nullptr, -1, false, true});
-            else if (helper_jobs_.empty()) out.push_back({polling_ && !polled_ ? "Asking the helper\xE2\x80\xA6" : "Nothing downloading", "", nullptr});
+            if (!helper_error_.empty()) out.push_back({T("The download helper did not answer"), TM(helper_error_), nullptr, -1, false, true});
+            else if (helper_jobs_.empty()) out.push_back({T(polling_ && !polled_ ? "Asking the helper\xE2\x80\xA6" : "Nothing downloading"), "", nullptr});
             for (const auto& j : helper_jobs_) {
                 Line l;
                 l.title = j.title.empty() ? j.file : j.title;
@@ -633,9 +632,9 @@ private:
                     l.detail = percent(j.done, j.total);
                     l.progress = j.total ? (float)j.done / (float)j.total : 0.f;
                 } else if (j.state == "done") {
-                    l.detail = "Downloaded: " + j.file;
+                    l.detail = TF("Downloaded: %s", j.file.c_str());
                 } else if (j.state == "failed") {
-                    l.detail = j.error;
+                    l.detail = TM(j.error);
                     l.failed = true;
                 } else {
                     l.detail = j.state == "queued" ? "Waiting" : "Cancelled";

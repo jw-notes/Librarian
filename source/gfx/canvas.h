@@ -12,6 +12,10 @@
 // The canvas converts each shape to real pixels, text is rasterised at its
 // real size (font.cpp) and pictures are decoded at it (Image::density), so
 // nothing is drawn small and enlarged: 4K is sharp, 720p draws fewer pixels.
+//
+// Mirroring: for a right-to-left interface the canvas can flip where things go
+// (what a layout puts 100 from the left is drawn 100 from the right) while
+// text and pictures stay readable, so layouts are written once.
 #include <stdint.h>
 
 #include <vector>
@@ -54,6 +58,9 @@ public:
     int px(int v) const;
     Rect px(const Rect& r) const;
 
+    bool mirrored() const { return mirrored_; }
+    void set_mirrored(bool on) { mirrored_ = on; }
+
     void push_clip(const Rect& r);
     void pop_clip();
     // The clip in real pixels.
@@ -84,11 +91,30 @@ private:
     void blit_raw(const Image& img, int x, int y, int opacity);
     void blit_rounded_raw(const Image& img, int x, int y, int radius);
 
+    // The left edge, in real pixels, of something `w` real pixels wide at `x`.
+    int left_px(int x, int w) const { return mirrored_ ? pw_ - px(x) - w : px(x); }
+
     uint32_t* px_;
     int pw_, ph_, lw_, lh_;
     float s_;
+    bool mirrored_ = false;
     Rect clip_;
     std::vector<Rect> clips_;
+};
+
+// Mirroring on or off for a while: a symbol or a page that must not flip.
+class MirrorScope {
+public:
+    MirrorScope(Canvas& c, bool on) : c_(c), was_(c.mirrored()) { c.set_mirrored(on); }
+    ~MirrorScope() { c_.set_mirrored(was_); }
+    MirrorScope(const MirrorScope&) = delete;
+    MirrorScope& operator=(const MirrorScope&) = delete;
+    // Where something `w` wide at `x` goes once mirroring is off.
+    int x(int x, int w) const { return was_ && !c_.mirrored() ? c_.width() - x - w : x; }
+
+private:
+    Canvas& c_;
+    bool was_;
 };
 
 inline void Canvas::blend_pixel(int x, int y, Color c, int coverage) {

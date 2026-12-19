@@ -14,6 +14,7 @@
 #include "core/fs.h"
 #include "core/log.h"
 #include "core/text.h"
+#include "gfx/bidi.h"
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb/stb_truetype.h"
@@ -44,6 +45,22 @@ const char* kFiles[(int)Face::Count] = {
 FontFile g_fonts[(int)Face::Count];
 // Japanese (kana and kanji) when a face has no glyph: the interface in Japanese.
 FontFile g_cjk;
+// Arabic: a sans and a naskh (the book hand) to go with the sans and serif faces.
+enum { ArabicSans, ArabicSansSemiBold, ArabicSansBold, ArabicNaskh, ArabicNaskhBold, ArabicCount };
+const char* kArabicFiles[ArabicCount] = {"NotoSansArabic-Regular.ttf", "NotoSansArabic-SemiBold.ttf", "NotoSansArabic-Bold.ttf",
+                                         "NotoNaskhArabic-Regular.ttf", "NotoNaskhArabic-Bold.ttf"};
+FontFile g_arabic[ArabicCount];
+
+int arabic_for(Face face) {
+    switch (face) {
+        case Face::SansSemiBold: return ArabicSansSemiBold;
+        case Face::SansBold: return ArabicSansBold;
+        case Face::Serif: case Face::SerifItalic: return ArabicNaskh;
+        case Face::SerifBold: case Face::SerifBoldItalic: return ArabicNaskhBold;
+        default: return ArabicSans;
+    }
+}
+
 pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 std::unordered_map<uint64_t, Glyph> g_glyphs;
 std::unordered_map<uint64_t, int> g_kerning;
@@ -51,6 +68,12 @@ std::unordered_map<uint64_t, int> g_kerning;
 // Which loaded font actually has this code point: the face itself, then the
 // plain sans and serif faces as fallbacks.
 const FontFile* font_for(Face face, uint32_t cp, int& glyph_index) {
+    if (is_arabic(cp)) {
+        for (int i : {arabic_for(face), (int)ArabicSans}) {
+            const FontFile& font = g_arabic[i];
+            if (font.ok && (glyph_index = stbtt_FindGlyphIndex(&font.info, (int)cp)) != 0) return &font;
+        }
+    }
     const Face order[] = {face, Face::Sans, Face::Serif, Face::Mono};
     for (Face f : order) {
         const FontFile& font = g_fonts[(int)f];
@@ -135,6 +158,13 @@ bool fonts_init(const std::string& directory) {
     if (lib::read_file(lib::join_path(directory, "NotoSansJP-Regular.otf"), g_cjk.data))
         g_cjk.ok = stbtt_InitFont(&g_cjk.info, (const unsigned char*)g_cjk.data.data(), 0) != 0;
     if (!g_cjk.ok) LOG("font: no Japanese fallback (NotoSansJP-Regular.otf)");
+    // Optional too: without them, Arabic shows as boxes.
+    for (int i = 0; i < ArabicCount; ++i) {
+        FontFile& f = g_arabic[i];
+        if (lib::read_file(lib::join_path(directory, kArabicFiles[i]), f.data))
+            f.ok = stbtt_InitFont(&f.info, (const unsigned char*)f.data.data(), 0) != 0;
+        if (!f.ok) LOG("font: no Arabic (%s)", kArabicFiles[i]);
+    }
     return g_fonts[0].ok && all;
 }
 
@@ -176,10 +206,41 @@ FontMetrics font_metrics(Face face, int px) {
     return m;
 }
 
-int text_width(Face face, int lpx, std::string_view text) {
-    const int px = real_px(lpx);
+namespace {
+
+// A string's direction when nobody says: its first letter's.
+bool auto_rtl(std::string_view text) { return first_direction(text) > 0; }
+
+// The same on a mirrored canvas (a right-to-left interface), where a message
+// may well start with a Latin name: any right-to-left letter decides, unless
+// the string starts with an explicit mark.
+bool interface_rtl(std::string_view text) {
+    return text.substr(0, 3) == kLrm ? false : has_rtl(text);
+}
+
+// Width in real pixels. Caller holds g_lock.
+int bidi_width(Face face, int px, const std::vector<VisualGlyph>& glyphs) {
     int width = 0;
     uint32_t previous = 0;
+    for (const VisualGlyph& v : glyphs) {
+        if (v.mark) continue;
+        if (previous && !is_arabic(previous) && !is_arabic(v.cp)) width += kern(face, px, previous, v.cp);
+        width += advance_of(glyph(face, px, v.cp, false));
+        previous = v.cp;
+    }
+    return width;
+}
+
+int real_width(Face face, int px, std::string_view text) {
+    int width = 0;
+    uint32_t previous = 0;
+    if (needs_bidi(text)) {
+        const auto glyphs = visual_order(text, auto_rtl(text));
+        pthread_mutex_lock(&g_lock);
+        width = bidi_width(face, px, glyphs);
+        pthread_mutex_unlock(&g_lock);
+        return width;
+    }
     pthread_mutex_lock(&g_lock);
     for (size_t i = 0; i < text.size();) {
         const uint32_t cp = lib::utf8_next(text, i);
@@ -188,13 +249,57 @@ int text_width(Face face, int lpx, std::string_view text) {
         previous = cp;
     }
     pthread_mutex_unlock(&g_lock);
-    return to_logical(width);
+    return width;
 }
 
-namespace {
+// Vowel signs written under the letter; the others go above it.
+bool mark_below(uint32_t cp) {
+    return cp == 0x064D || cp == 0x0650 || cp == 0x0655 || cp == 0x0656 || cp == 0x065C || cp == 0x065F || cp == 0x061A ||
+           cp == 0x06E3 || cp == 0x06EA || cp == 0x06ED;
+}
+
+int draw_bidi(Canvas& canvas, Face face, int px, int x, int baseline, std::string_view text, Color color) {
+    const auto glyphs = visual_order(text, canvas.mirrored() ? interface_rtl(text) : auto_rtl(text));
+    pthread_mutex_lock(&g_lock);
+    const int width = bidi_width(face, px, glyphs);
+    if (canvas.mirrored()) x = canvas.pixel_width() - x - width;
+    uint32_t previous = 0;
+    // The letter marks are placed on: its middle, and its top and bottom edges
+    // (which move out as marks are stacked).
+    int middle = x, top = baseline, bottom = baseline;
+    const int gap = std::max(1, px / 24);
+    for (const VisualGlyph& v : glyphs) {
+        if (v.mark) {
+            const Glyph& g = glyph(face, px, v.cp, true);
+            if (g.mask.empty()) continue;
+            int y = baseline + g.y0;
+            if (mark_below(v.cp)) {
+                y = std::max(y, bottom + gap);
+                bottom = y + g.h;
+            } else {
+                y = std::min(y, top - gap - g.h);
+                top = y;
+            }
+            canvas.blend_mask(middle - g.w / 2, y, g.mask.data(), g.w, g.h, g.w, color);
+            continue;
+        }
+        if (previous && !is_arabic(previous) && !is_arabic(v.cp)) x += kern(face, px, previous, v.cp);
+        previous = v.cp;
+        const Glyph& g = glyph(face, px, v.cp, true);
+        if (!g.mask.empty()) canvas.blend_mask(x + g.x0, baseline + g.y0, g.mask.data(), g.w, g.h, g.w, color);
+        middle = g.mask.empty() ? x + advance_of(g) / 2 : x + g.x0 + g.w / 2;
+        top = baseline + (g.mask.empty() ? -px / 2 : g.y0);
+        bottom = baseline + (g.mask.empty() ? 0 : g.y0 + g.h);
+        x += advance_of(g);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return width;
+}
 
 // In real pixels; returns the advance in real pixels.
 int draw_real(Canvas& canvas, Face face, int px, int x, int baseline, std::string_view text, Color color) {
+    if (needs_bidi(text)) return draw_bidi(canvas, face, px, x, baseline, text, color);
+    if (canvas.mirrored()) x = canvas.pixel_width() - x - real_width(face, px, text);
     const int start = x;
     uint32_t previous = 0;
     const Rect& clip = canvas.clip();
@@ -218,6 +323,8 @@ int draw_real(Canvas& canvas, Face face, int px, int x, int baseline, std::strin
 }
 
 }  // namespace
+
+int text_width(Face face, int px, std::string_view text) { return to_logical(real_width(face, real_px(px), text)); }
 
 int draw_text_baseline(Canvas& canvas, Face face, int px, int x, int baseline, std::string_view text, Color color) {
     return to_logical(draw_real(canvas, face, real_px(px), canvas.px(x), canvas.px(baseline), text, color));
@@ -256,6 +363,8 @@ bool closing(uint32_t cp) {
            cp == 0xFF0E || cp == 0x30FC || cp == 0xFF01 || cp == 0xFF1F || cp == 0x3011;
 }
 
+bool opening(uint32_t cp) { return cp == 0x300C || cp == 0x300E || cp == 0x3010 || cp == 0xFF08; }
+
 struct Token {
     std::string text;
     bool glued = false;  // no space before it
@@ -267,6 +376,7 @@ std::vector<Token> tokens(std::string_view text) {
         if (word.empty()) continue;
         bool first = true;
         std::string run;
+        bool bracket = false;  // `run` is an opening bracket alone
         size_t i = 0;
         auto flush = [&] {
             if (run.empty()) return;
@@ -280,9 +390,14 @@ std::vector<Token> tokens(std::string_view text) {
             const std::string ch = word.substr(start, i - start);
             if (closing(cp) && run.empty() && !out.empty() && !first) {
                 out.back().text += ch;  // stays with what it closes
-            } else if (cjk(cp) && !closing(cp)) {
+            } else if (opening(cp)) {
                 flush();
-                run = ch;
+                run = ch;  // goes with what it opens, never at the end of a line
+                bracket = true;
+                continue;
+            } else if (cjk(cp) && !closing(cp)) {
+                if (!bracket) flush();
+                run += ch;
                 flush();
             } else if (closing(cp)) {
                 run += ch;
@@ -290,6 +405,7 @@ std::vector<Token> tokens(std::string_view text) {
             } else {
                 run += ch;  // Latin text inside a Japanese sentence stays one piece
             }
+            bracket = false;
         }
         flush();
     }
@@ -300,7 +416,25 @@ std::vector<Token> tokens(std::string_view text) {
 
 std::vector<std::string> wrap_text(Face face, int px, std::string_view text, int width, int max_lines) {
     std::vector<std::string> lines;
-    const auto words = tokens(text);
+    // Each line keeps its paragraph's direction, whatever it starts with.
+    const int direction = needs_bidi(text) ? first_direction(text) : 0;
+    const auto directed = [&](std::string s) {
+        const int own = direction ? first_direction(s) : 0;
+        return own == direction || !needs_bidi(s) ? s : (direction > 0 ? kRlm : kLrm) + s;
+    };
+    auto words = tokens(text);
+    // French puts a space before ":;?!" and inside « »: never a line break there.
+    for (size_t i = 1; i < words.size();) {
+        const std::string& w = words[i].text;
+        const std::string& before = words[i - 1].text;
+        const bool mark = w == ":" || w == ";" || w == "?" || w == "!" || lib::starts_with(w, "\xC2\xBB");
+        if (!words[i].glued && (mark || lib::ends_with(before, "\xC2\xAB"))) {
+            words[i - 1].text += " " + w;
+            words.erase(words.begin() + (std::ptrdiff_t)i);
+        } else {
+            ++i;
+        }
+    }
     std::string line;
     const int space = text_width(face, px, " ");
     int line_w = 0;
@@ -309,7 +443,7 @@ std::vector<std::string> wrap_text(Face face, int px, std::string_view text, int
         const int gap = words[i].glued ? 0 : space;
         const int ww = text_width(face, px, word);
         if (!line.empty() && line_w + gap + ww > width) {
-            lines.push_back(line);
+            lines.push_back(directed(line));
             line.clear();
             line_w = 0;
             if ((int)lines.size() == max_lines) {
@@ -327,7 +461,7 @@ std::vector<std::string> wrap_text(Face face, int px, std::string_view text, int
         line += word;
         line_w += ww;
     }
-    if (!line.empty()) lines.push_back(width > 0 ? ellipsize(face, px, line, width) : line);
+    if (!line.empty()) lines.push_back(directed(width > 0 ? ellipsize(face, px, line, width) : line));
     return lines;
 }
 

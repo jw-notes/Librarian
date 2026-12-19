@@ -9,6 +9,7 @@
 #include <functional>
 
 #include "core/text.h"
+#include "gfx/bidi.h"
 
 namespace doc {
 
@@ -40,16 +41,51 @@ struct TextOptions {
     bool preserve = false;  // preformatted: keep spaces, break only at newlines
 };
 
+// Right to left when most of the document's letters are (a sample of them: an
+// Arabic article may quote a lot of English).
+bool document_rtl(const Document& doc) {
+    int rtl = 0, ltr = 0;
+    const auto count = [&](const std::vector<Run>& runs) {
+        for (const Run& r : runs) {
+            if (!gfx::needs_bidi(r.text)) {
+                for (unsigned char ch : r.text) ltr += (ch | 32) >= 'a' && (ch | 32) <= 'z';
+                continue;
+            }
+            for (size_t i = 0; i < r.text.size();) {
+                const size_t at = i;
+                lib::utf8_next(r.text, i);
+                const int d = gfx::first_direction(std::string_view(r.text).substr(at, i - at));
+                rtl += d > 0;
+                ltr += d < 0;
+            }
+        }
+    };
+    for (const Block& b : doc.blocks) {
+        if (b.kind != BlockKind::Preformatted) count(b.runs);
+        for (const auto& row : b.rows)
+            for (const auto& c : row) count(c.runs);
+        if (rtl + ltr > 20000) break;
+    }
+    return rtl > ltr;
+}
+
 class Engine {
 public:
     Engine(const Document& doc, const ReaderStyle& style) : doc_(doc), s_(style) {}
 
     Layout run() {
         out_.block_top.resize(doc_.blocks.size(), 0);
+        out_.rtl = document_rtl(doc_);
         y_ = 0;
         for (size_t i = 0; i < doc_.blocks.size(); ++i) {
             out_.block_top[i] = y_;
+            // A right-to-left block is laid out from its starting edge like any
+            // other, then flipped: that edge is the right one.
+            const size_t first = out_.frags.size();
+            flipped_ = block_rtl(doc_.blocks[i]);
             block(doc_.blocks[i], i);
+            if (flipped_)
+                for (size_t f = first; f < out_.frags.size(); ++f) out_.frags[f].x = s_.width - out_.frags[f].x - out_.frags[f].w;
         }
         out_.height = y_ + s_.font_px;
         std::stable_sort(out_.frags.begin(), out_.frags.end(), [](const Frag& a, const Frag& b) { return a.y < b.y; });
@@ -60,6 +96,89 @@ public:
     }
 
 private:
+    // In a right-to-left document everything but code; elsewhere, paragraphs
+    // that start with a right-to-left letter.
+    bool block_rtl(const Block& b) const {
+        if (b.kind == BlockKind::Preformatted) return false;
+        if (out_.rtl) return true;
+        for (const Run& r : b.runs)
+            if (const int d = gfx::first_direction(r.text)) return d > 0;
+        return false;
+    }
+
+    // One line with right-to-left text in it (or in a flipped block): its
+    // stretches in the order they are drawn. Fragments are added in reading order.
+    void bidi_line(const std::vector<Atom>& atoms, size_t first, size_t last, bool rtl, int x, int space_w, int gap_extra,
+                   int gap_rem, const std::function<Frag(const Atom&)>& make, std::vector<Frag>& frags) const {
+        struct Piece {
+            size_t begin, end;
+            const Atom* atom;  // null: a space
+            int width;
+        };
+        std::string line;
+        std::vector<Piece> pieces;
+        int gap = 0;
+        for (size_t a = first; a <= last; ++a) {
+            if (a > first && atoms[a].space_before) {
+                pieces.push_back({line.size(), line.size() + 1, nullptr, space_w + gap_extra + (gap++ < gap_rem ? 1 : 0)});
+                line += ' ';
+            }
+            pieces.push_back({line.size(), line.size() + atoms[a].text.size(), &atoms[a], atoms[a].width});
+            line += atoms[a].text;
+        }
+        const auto joins = [](const Atom& a, const Atom& b) {
+            return a.face == b.face && a.px == b.px && a.link == b.link && a.style == b.style && a.mark == b.mark &&
+                   !(a.style & (kSuper | kSub));
+        };
+        std::vector<Piece> drawn;  // left to right
+        std::vector<bool> drawn_rtl;
+        for (const gfx::BidiSpan& span : gfx::bidi_spans(line, rtl)) {
+            std::vector<Piece> parts;
+            for (size_t i = 0; i < pieces.size(); ++i) {
+                Piece p = pieces[i];
+                p.begin = std::max(p.begin, span.begin);
+                p.end = std::min(p.end, span.end);
+                if (p.begin >= p.end) continue;
+                const bool space_between = parts.size() >= 2 && !parts.back().atom && !gap_extra;
+                Piece* into = parts.empty() ? nullptr : parts.back().atom ? &parts.back() : space_between ? &parts[parts.size() - 2] : nullptr;
+                if (p.atom && into && into->atom && joins(*into->atom, *p.atom)) {
+                    into->end = p.end;
+                    if (into != &parts.back()) parts.pop_back();
+                } else {
+                    parts.push_back(p);
+                }
+            }
+            if (span.rtl) std::reverse(parts.begin(), parts.end());
+            for (const Piece& p : parts) {
+                drawn.push_back(p);
+                drawn_rtl.push_back(span.rtl);
+            }
+        }
+        if (flipped_) {
+            std::reverse(drawn.begin(), drawn.end());
+            std::reverse(drawn_rtl.begin(), drawn_rtl.end());
+        }
+        std::vector<std::pair<size_t, Frag>> out;
+        for (size_t i = 0; i < drawn.size(); ++i) {
+            const Piece& p = drawn[i];
+            int w = p.width;
+            if (p.atom) {
+                Frag f = make(*p.atom);
+                f.text = line.substr(p.begin, p.end - p.begin);
+                // Drawn on its own, it must keep the direction it has in the line.
+                const bool own = gfx::first_direction(f.text) > 0;
+                if (own != drawn_rtl[i]) f.text = (drawn_rtl[i] ? gfx::kRlm : gfx::kLrm) + f.text;
+                w = gfx::text_width(f.face, f.px, f.text);
+                f.x = x;
+                f.w = w;
+                out.push_back({p.begin, std::move(f)});
+            }
+            x += w;
+        }
+        std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (auto& f : out) frags.push_back(std::move(f.second));
+    }
+
     int em() const { return s_.font_px; }
     int indent_px(int steps) const { return steps * em() * 3 / 2; }
 
@@ -165,6 +284,17 @@ private:
         split_long(atoms, width);
         if (atoms.empty()) return y;
 
+        // The paragraph's direction, for ordering its lines: in a right-to-left
+        // document any right-to-left word decides, elsewhere the first letter.
+        bool any_rtl = false;
+        int direction = 0;
+        for (const Atom& a : atoms) {
+            if (!direction) direction = gfx::first_direction(a.text);
+            any_rtl = any_rtl || gfx::has_rtl(a.text);
+        }
+        const bool rtl = out_.rtl && !o.preserve ? any_rtl || direction == 0 : direction > 0;
+        const bool bidi = any_rtl || flipped_;
+
         // Group atoms into unbreakable words.
         struct Word { size_t first, last; int width; bool space_before, newline; };
         std::vector<Word> words;
@@ -205,6 +335,31 @@ private:
             const int top = y;
             const int baseline = top + (line_h - (base.ascent + base.descent)) / 2 + base.ascent;
             out_.breaks.push_back(top);
+            const auto make = [&](const Atom& atom) {
+                Frag f;
+                f.kind = Frag::Text;
+                f.role = atom.link >= 0 ? Role::Link : (atom.style & kMono) && o.role == Role::Body ? Role::Code : o.role;
+                f.face = atom.face;
+                f.px = atom.px;
+                f.decoration = atom.style & (kUnderline | kStrike);
+                f.x = cx;
+                f.y = top;
+                f.w = atom.width;
+                f.h = line_h;
+                f.baseline = baseline;
+                if (atom.style & kSuper) f.baseline = baseline - o.px * 38 / 100;
+                if (atom.style & kSub) f.baseline = baseline + o.px * 18 / 100;
+                f.link = atom.link;
+                f.mark = atom.mark;
+                f.text = atom.text;
+                return f;
+            };
+            if (bidi) {
+                bidi_line(atoms, words[w].first, words[end].last, rtl, cx, space_w, gap_extra, gap_rem, make, frags);
+                y += line_h;
+                w = end + 1;
+                continue;
+            }
             Frag* open = nullptr;  // the fragment adjacent atoms merge into
             int gap_index = 0;
             for (size_t k = w; k <= end; ++k) {
@@ -234,23 +389,7 @@ private:
                         open->text += atom.text;
                         open->w += atom.width;
                     } else {
-                        Frag f;
-                        f.kind = Frag::Text;
-                        f.role = role;
-                        f.face = atom.face;
-                        f.px = atom.px;
-                        f.decoration = deco;
-                        f.x = cx;
-                        f.y = top;
-                        f.w = atom.width;
-                        f.h = line_h;
-                        f.baseline = baseline;
-                        if (atom.style & kSuper) f.baseline = baseline - o.px * 38 / 100;
-                        if (atom.style & kSub) f.baseline = baseline + o.px * 18 / 100;
-                        f.link = atom.link;
-                        f.mark = atom.mark;
-                        f.text = atom.text;
-                        frags.push_back(std::move(f));
+                        frags.push_back(make(atom));
                         open = shifted ? nullptr : &frags.back();
                     }
                     cx += atom.width;
@@ -323,7 +462,7 @@ private:
                     const gfx::FontMetrics fm = gfx::font_metrics(face, em());
                     const int line_h = std::max(fm.ascent + fm.descent, em() * s_.line_spacing / 100);
                     m.baseline = y_ + (line_h - (fm.ascent + fm.descent)) / 2 + fm.ascent;
-                    m.text = b.marker;
+                    m.text = flipped_ ? gfx::kRlm + b.marker : b.marker;  // "1." reads ".1" there
                     out_.frags.push_back(m);
                 }
                 y_ = text(b.runs, left, width, y_, o);
@@ -548,6 +687,7 @@ private:
     ReaderStyle s_;
     Layout out_;
     int y_ = 0;
+    bool flipped_ = false;  // the block being laid out is right to left
 };
 
 }  // namespace

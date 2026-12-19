@@ -39,7 +39,7 @@ void App::switch_tab(Tab tab) {
 }
 
 void App::toast(const std::string& message) {
-    toast_ = T(message);
+    toast_ = TM(message);
     toast_until_ = now_ms() + 2600;
     request_redraw();
 }
@@ -84,6 +84,8 @@ void App::draw() {
     size_t first = stack_.size() - 1;
     while (first > 0 && stack_[first]->overlay()) --first;
     Screen* base = stack_[first].get();
+    const bool rtl = interface_rtl();
+    c.set_mirrored(rtl && base->mirrored());
     if (!base->full_screen()) {
         draw_background(c);
         draw_header(c, base->tab());
@@ -92,16 +94,29 @@ void App::draw() {
     // (Not under the now-playing strip, which covers that corner.)
     if (!base->full_screen()) draw_now_playing(c);
     if (!base->full_screen() && first == stack_.size() - 1) draw_footer(c, base->hints());
-    for (size_t i = first + 1; i < stack_.size(); ++i) stack_[i]->draw(c);
+    for (size_t i = first + 1; i < stack_.size(); ++i) {
+        c.set_mirrored(rtl && stack_[i]->mirrored());
+        stack_[i]->draw(c);
+    }
+    c.set_mirrored(rtl);
     if (stack_.size() - 1 > first) draw_footer(c, stack_.back()->hints());
 
     if (!toast_.empty() && now_ms() < toast_until_) {
         const Theme& t = theme();
-        const int px = kBodyPx, w = gfx::text_width(gfx::Face::Sans, px, toast_) + 72;
-        const gfx::Rect r{(kWidth - w) / 2, kFooterTop - 110, w, 72};
+        const int px = kBodyPx, line_h = gfx::font_metrics(gfx::Face::Sans, px).line_height;
+        // One line, or more for a long message (they are longer in some languages).
+        const auto lines = gfx::wrap_text(gfx::Face::Sans, px, toast_, kWidth - 2 * kMarginX - 72, 3);
+        int w = 0;
+        for (const auto& line : lines) w = std::max(w, gfx::text_width(gfx::Face::Sans, px, line));
+        w += 72;
+        const int h = 72 + ((int)lines.size() - 1) * line_h;
+        const gfx::Rect r{(kWidth - w) / 2, kFooterTop - 38 - h, w, h};
         c.fill_rounded(r, 36, gfx::with_alpha(t.surface_hi, 245));
-        gfx::draw_text(c, gfx::Face::Sans, px, r.x + 36, r.y + (72 - gfx::font_metrics(gfx::Face::Sans, px).line_height) / 2,
-                       toast_, t.text);
+        int y = r.y + (72 - line_h) / 2;
+        for (const auto& line : lines) {
+            gfx::draw_text(c, gfx::Face::Sans, px, r.x + 36, y, line, t.text);
+            y += line_h;
+        }
     }
 }
 
@@ -114,7 +129,7 @@ void App::run() {
 #ifdef LIB_HOST
         if (host::quit_requested()) break;
 #endif
-        const Input in = input_.read();
+        Input in = input_.read();
         const bool worked = lib::run_completions();
         // USB drives coming and going.
         svc::local_library().tick();
@@ -126,13 +141,15 @@ void App::run() {
         static bool update_told = false;
         if (!update_told && svc::updater::state() == svc::updater::State::Available) {
             update_told = true;
-            toast("Librarian " + svc::updater::available_version() + " is available: Settings \xE2\x80\xBA System");
+            toast(TF("Librarian %s is available: Settings \xE2\x80\xBA System", svc::updater::available_version().c_str()));
         }
         Screen* top = stack_.back().get();
+        const bool rtl = interface_rtl();
+        if (rtl && top->mirrored()) in = in.mirrored();
 
         // Tabs: L1/R1 on any tab's root screen (hidden tabs are skipped).
         if (stack_.size() == 1 && top->tab() != Tab::None && (in.press(kL1) || in.press(kR1))) {
-            const int n = (int)Tab::Count, step = in.press(kR1) ? 1 : n - 1;
+            const int n = (int)Tab::Count, step = in.press(rtl ? kL1 : kR1) ? 1 : n - 1;
             int next = ((int)top->tab() + step) % n;
             while (!tab_visible((Tab)next)) next = (next + step) % n;
             switch_tab((Tab)next);

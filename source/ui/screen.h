@@ -36,6 +36,10 @@ public:
     virtual bool overlay() const { return false; }
     // Full-screen screens (the reader) have no header or footer.
     virtual bool full_screen() const { return false; }
+    // With a right-to-left interface the screen is drawn mirrored and Left and
+    // Right are swapped. Not where the content has its own direction: readers,
+    // tables, the keyboard, the player's transport.
+    virtual bool mirrored() const { return true; }
     virtual Tab tab() const { return Tab::None; }
     virtual std::vector<Hint> hints() const { return {}; }
 

@@ -193,7 +193,10 @@ private:
             y += gfx::draw_wrapped(c, Face::SansSemiBold, 27, x, y, w, T(r->label), t.text, 2) + 10;
             const bool server_page = category_ == Category::Knowledge || category_ == Category::Books ||
                                      category_ == Category::Audiobooks;
-            const int lines = server_page ? 7 : std::max(7, (area.bottom() - 30 - y) / 31);
+            // A connection problem needs the room below; a working one a few lines.
+            const TestState& st = g_tests[category_ == Category::Knowledge ? 0 : category_ == Category::Books ? 1 : 2];
+            const bool problem = server_page && st.ran && !st.running && !st.ok();
+            const int lines = problem ? 7 : std::max(7, (area.bottom() - (server_page ? 220 : 30) - y) / 31);
             y += gfx::draw_wrapped(c, Face::Sans, 22, x, y, w, T(r->help), t.muted, lines, 31) + 20;
         }
         // The connection of this page's server.
@@ -210,28 +213,29 @@ private:
             if (y > area.bottom() - 80) break;
             c.fill({x, y, w, 2}, t.divider);
             y += 18;
-            gfx::draw_text(c, Face::SansSemiBold, 22, x, y, s == 0 ? "KIWIX SERVER" : s == 1 ? "CALIBRE-WEB" : "AUDIOBOOKSHELF", t.faint);
+            gfx::draw_text(c, Face::SansSemiBold, 22, x, y, s == 0 ? T("KIWIX SERVER") : s == 1 ? "CALIBRE-WEB" : "AUDIOBOOKSHELF", t.faint);
             y += 36;
             if (st.running) {
                 draw_spinner(c, x + 14, y + 16, 12);
-                gfx::draw_text(c, Face::Sans, 24, x + 40, y, "Checking the connection\xE2\x80\xA6", t.muted);
+                gfx::draw_text(c, Face::Sans, 24, x + 40, y, T("Checking the connection\xE2\x80\xA6"), t.muted);
                 y += 48;
                 continue;
             }
             if (!st.ran) {
-                gfx::draw_text(c, Face::Sans, 24, x, y, "Not checked yet", t.muted);
+                gfx::draw_text(c, Face::Sans, 24, x, y, T("Not checked yet"), t.muted);
                 y += 48;
                 continue;
             }
             if (st.ok()) {
-                y += gfx::draw_wrapped(c, Face::SansSemiBold, 24, x, y, w, "Connected. " + st.summary, t.success, 3, 32) + 16;
+                y += gfx::draw_wrapped(c, Face::SansSemiBold, 24, x, y, w, std::string(T("Connected.")) + " " + TM(st.summary), t.success, 3, 32) + 16;
                 continue;
             }
             const Diagnosis d = diagnose(service_of(s), st.status, st.error);
             y += gfx::draw_wrapped(c, Face::SansSemiBold, 24, x, y, w, d.title, t.error, 3, 32) + 6;
             // What actually happened, in the server's or the network's words.
-            if (!st.error.empty() && st.error != d.title)
-                y += gfx::draw_wrapped(c, Face::Sans, 20, x, y, w, st.error, t.muted, 3, 27) + 10;
+            const std::string said = TM(st.error);
+            if (!said.empty() && said != d.title)
+                y += gfx::draw_wrapped(c, Face::Sans, 20, x, y, w, said, t.muted, 3, 27) + 10;
             for (size_t i = 0; i < d.steps.size() && y < area.bottom() - 60; ++i) {
                 const std::string n = std::to_string(i + 1) + ".";
                 gfx::draw_text(c, Face::SansSemiBold, 21, x, y, n, t.muted);
@@ -378,7 +382,7 @@ private:
             case S::Idle: return T("Check now");
             case S::Checking: return T("Checking\xE2\x80\xA6");
             case S::Current: return std::string(T("Up to date")) + " (" + svc::updater::current_version() + ")";
-            case S::Available: return svc::updater::available_version() + " " + T("available");
+            case S::Available: return TF("%s available", svc::updater::available_version().c_str());
             case S::Downloading: {
                 uint64_t done = 0, total = 0;
                 svc::updater::progress(done, total);
@@ -394,7 +398,7 @@ private:
         using S = svc::updater::State;
         switch (svc::updater::state()) {
             case S::Available:
-                confirm("Download Librarian " + svc::updater::available_version() + "?",
+                confirm(TF("Download Librarian %s?", svc::updater::available_version().c_str()),
                         "It is saved to /data/pkg/Librarian.pkg and checked; then install it from Debug Settings "
                         "\xE2\x80\xBA Game \xE2\x80\xBA Package Installer.",
                         "Download", [] { svc::updater::download(); });
@@ -423,10 +427,11 @@ private:
             []() {
                 svc::kiwix_helper::Status st;
                 std::string error;
-                if (!svc::kiwix_helper::status(st, error)) return "The helper did not answer: " + error;
-                std::string out = "The helper answers. It saves to " + st.folder;
-                if (st.free_bytes) out += " (" + lib::format_bytes(st.free_bytes) + " free)";
-                out += st.updates_library ? ", and adds collections to the server itself." : ".";
+                if (!svc::kiwix_helper::status(st, error)) return TF("The helper did not answer: %s", TM(error).c_str());
+                std::string out = st.free_bytes ? TF("The helper answers. It saves to %s (%s free).", st.folder.c_str(),
+                                                     lib::format_bytes(st.free_bytes).c_str())
+                                                : TF("The helper answers. It saves to %s.", st.folder.c_str());
+                if (st.updates_library) out += std::string(" ") + T("It adds collections to the server itself.");
                 return out;
             },
             [](std::string& text) { app().toast(text); });
@@ -637,7 +642,7 @@ private:
                             [&s] {
                                 std::string f = s.format_order.substr(0, s.format_order.find(','));
                                 for (char& ch : f) ch = (char)toupper((unsigned char)ch);
-                                return f + " first";
+                                return TF("%s first", f.c_str());
                             },
                             nullptr, [&s](int d) {
                                 static const char* orders[] = {"epub,cbz,pdf,cbr,azw3,mobi,fb2,txt", "pdf,epub,cbz,cbr,azw3,mobi,fb2,txt", "cbz,cbr,epub,pdf,azw3,mobi,fb2,txt"};
@@ -818,7 +823,7 @@ private:
                                                      ++n;
                                                  }
                                      }
-                                     return std::to_string(n) + (n == 1 ? " book, " : " books, ") + lib::format_bytes(total);
+                                     return (n == 1 ? std::string(T("1 book")) : TF("%d books", n)) + ", " + lib::format_bytes(total);
                                  },
                                  [] { app().switch_tab(Tab::Local); }, nullptr});
                 rows_.push_back({"Downloaded audiobooks",
@@ -828,7 +833,7 @@ private:
                                      uint64_t total = 0;
                                      for (const auto& d : svc::listening().downloads()) total += d.bytes;
                                      const size_t n = svc::listening().downloads().size();
-                                     return std::to_string(n) + (n == 1 ? " audiobook, " : " audiobooks, ") + lib::format_bytes(total);
+                                     return (n == 1 ? std::string(T("1 audiobook")) : TF("%d audiobooks", (int)n)) + ", " + lib::format_bytes(total);
                                  },
                                  [] {
                                      if (tab_visible(Tab::Audiobooks)) app().switch_tab(Tab::Audiobooks);
@@ -878,7 +883,7 @@ private:
                 rows_.push_back({"Librarian",
                                  "A reader for Kiwix collections, ebooks, comics, PDFs and audiobooks. By jw-notes: "
                                  "https://github.com/jw-notes. Copyright (C) 2026 jw-notes.",
-                                 [] { return std::string("Version " LIB_VERSION); }, nullptr, nullptr});
+                                 [] { return TF("Version %s", LIB_VERSION); }, nullptr, nullptr});
                 rows_.push_back({"Licence",
                                  "Free software under the GNU General Public License, version 3 or (at your option) any "
                                  "later version, with NO WARRANTY to the extent permitted by law. This package includes "
@@ -902,7 +907,7 @@ private:
                                  "MuPDF (PDF), libarchive (CBR), FAAD2 (AAC audio), minimp3, dr_flac, libopus and "
                                  "stb_vorbis (Opus and Vorbis audio), zstd and XZ Embedded (ZIM files), Monocypher "
                                  "(settings encryption), libwebp, stb_image, stb_image_write, stb_truetype, miniz, and "
-                                 "the Noto fonts, Noto Sans JP included (SIL Open Font License). Their licences are in "
+                                 "the Noto fonts, the Japanese and Arabic ones included (SIL Open Font License). Their licences are in "
                                  "the package's licenses folder.",
                                  [] { return std::string("15 libraries, fonts"); }, nullptr, nullptr});
                 rows_.push_back({"Notices", "Code from FAAD2 is copyright (c) Nero AG, www.nero.com. This software is "
@@ -915,7 +920,7 @@ private:
                                  "USB drives are reached.",
                                  [] {
                                      return std::to_string(platform::frame_height()) + "p \xC2\xB7 " + ui::language_label() +
-                                            (lib::usb_ftp::enabled() ? " \xC2\xB7 USB via FTP" : "");
+                                            (lib::usb_ftp::enabled() ? std::string(" \xC2\xB7 ") + T("USB via FTP") : std::string());
                                  },
                                  nullptr, nullptr});
                 break;

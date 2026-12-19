@@ -63,6 +63,7 @@ public:
         : t_(std::move(table)), order_(std::move(order)), index_(index), moved_(std::move(moved)) {}
 
     bool full_screen() const override { return true; }
+    bool mirrored() const override { return false; }
     std::vector<Hint> hints() const override {
         return {{kLeft, "Previous / next row"}, {kUp, "Scroll"}, {kCircle, "Back"}};
     }
@@ -172,6 +173,7 @@ public:
     ~TableViewer() override { save(); }
 
     bool full_screen() const override { return true; }
+    bool mirrored() const override { return false; }
     std::vector<Hint> hints() const override {
         if (!table_) return {{kCircle, "Back"}};
         return {{kCross, "Row details"}, {kSquare, "Find"}, {kTriangle, "Options"}, {kCircle, "Back"}};
